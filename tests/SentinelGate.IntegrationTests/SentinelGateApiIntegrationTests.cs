@@ -72,6 +72,9 @@ public sealed class SentinelGateApiIntegrationTests(SentinelGateWebFactory facto
         response.Headers.Contains("Content-Security-Policy").Should().BeTrue();
         response.Headers.Contains("Referrer-Policy").Should().BeTrue();
         response.Headers.Contains("Permissions-Policy").Should().BeTrue();
+
+        var blazorScript = await client.GetAsync("/_framework/blazor.web.js");
+        blazorScript.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

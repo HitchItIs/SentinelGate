@@ -34,8 +34,9 @@
       <div>
         <label class="form-label">Target Type</label>
         <select class="select" @bind="_newType">
-          <option value="@TargetType.LocalDirectory">Local Source Directory</option>
+          <option value="@TargetType.GitRepository">GitHub Repository URL (Public)</option>
           <option value="@TargetType.HttpEndpoint">Live HTTP/HTTPS Endpoint</option>
+          <option value="@TargetType.LocalDirectory">Local Source Directory</option>
           <option value="@TargetType.DemoVulnerableLab">Built-In Demo Vulnerable Lab</option>
         </select>
       </div>
@@ -110,7 +111,7 @@
     private IReadOnlyList<ProjectTarget> _projects = [];
     private string _newName = string.Empty;
     private string _newDescription = string.Empty;
-    private TargetType _newType = TargetType.HttpEndpoint;
+    private TargetType _newType = TargetType.GitRepository;
     private string _newLocation = string.Empty;
     private string? _message;
     private string? _error;
@@ -200,7 +201,8 @@
 
     private string GetLocationPlaceholder() => _newType switch
     {
-        TargetType.HttpEndpoint => "https://example.com or http://localhost:5000",
+        TargetType.GitRepository => "https://github.com/HitchItIs/SentinelGate",
+        TargetType.HttpEndpoint => "https://example.com",
         TargetType.LocalDirectory => @"C:\Repos\MyDotNetApp",
         _ => "builtin://demo-lab"
     };

@@ -45,6 +45,7 @@ public static class Program
         services.AddSentinelGateEngines();
         services.AddSingleton<IScanNotificationService, ConsoleScanNotifier>();
         services.AddHttpClient<IOsvVulnerabilityClient, OsvApiClient>(c => c.Timeout = TimeSpan.FromSeconds(5));
+        services.AddHttpClient<IGitHubRepoDownloader, GitHubArchiveDownloader>(c => c.Timeout = TimeSpan.FromSeconds(45));
 
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
@@ -81,6 +82,21 @@ public static class Program
                     Name = url,
                     TargetType = TargetType.HttpEndpoint,
                     TargetLocation = url
+                };
+                break;
+
+            case "github":
+                if (!options.TryGetValue("--url", out var ghUrl) || string.IsNullOrWhiteSpace(ghUrl))
+                {
+                    Console.Error.WriteLine("Error: --url <https://github.com/owner/repo> is required for 'github' command.");
+                    return 1;
+                }
+
+                target = new ProjectTarget
+                {
+                    Name = ghUrl.TrimEnd('/').Split('/').Last(),
+                    TargetType = TargetType.GitRepository,
+                    TargetLocation = ghUrl.Trim()
                 };
                 break;
 

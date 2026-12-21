@@ -18,7 +18,7 @@ public sealed class RoslynCSharpSastScanner(IEnumerable<IRoslynSecurityRule> rul
     public string Name => "Roslyn C# SyntaxTree SAST Engine";
 
     public bool Supports(TargetType targetType) =>
-        targetType is TargetType.LocalDirectory or TargetType.DemoVulnerableLab;
+        targetType is TargetType.LocalDirectory or TargetType.DemoVulnerableLab or TargetType.GitRepository;
 
     public async Task<ScannerExecutionResult> ScanAsync(
         ScanRequestContext context,

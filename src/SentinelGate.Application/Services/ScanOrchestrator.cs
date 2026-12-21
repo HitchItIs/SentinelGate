@@ -18,7 +18,8 @@ public sealed class ScanOrchestrator(
     IEnumerable<ISecurityScanner> scanners,
     ITargetValidationGuard targetGuard,
     IScanNotificationService notifier,
-    ILogger<ScanOrchestrator> logger)
+    ILogger<ScanOrchestrator> logger,
+    IGitHubRepoDownloader? gitHubDownloader = null)
 {
     public async Task<SecurityScan> ExecuteScanAsync(
         SecurityScan scan,
@@ -41,27 +42,49 @@ public sealed class ScanOrchestrator(
             return scan;
         }
 
-        var effectiveLocation = project.TargetType == TargetType.DemoVulnerableLab
-            ? SampleTargetGenerator.EnsureDemoLabDirectory(project.TargetLocation)
-            : project.TargetLocation;
-
-        var activeScanners = scanners.Where(s => s.Supports(project.TargetType)).ToList();
-        var requestContext = new ScanRequestContext(
-            scan.Id,
-            project.Name,
-            project.TargetType,
-            effectiveLocation);
-
-        await notifier.NotifyProgressAsync(
-            new ScanProgressUpdate(scan.Id, project.Name, ScanStatus.Running, "Initializing security engines...", 10, 0),
-            cancellationToken);
-
-        var totalFiles = 0;
-        var totalRules = 0;
-        var seenFingerprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? tempGitHubRoot = null;
+        string effectiveLocation;
 
         try
         {
+            if (project.TargetType == TargetType.DemoVulnerableLab)
+            {
+                effectiveLocation = SampleTargetGenerator.EnsureDemoLabDirectory(project.TargetLocation);
+            }
+            else if (project.TargetType == TargetType.GitRepository)
+            {
+                if (gitHubDownloader is null)
+                {
+                    throw new InvalidOperationException("GitHub repository downloader service is not configured.");
+                }
+
+                await notifier.NotifyProgressAsync(
+                    new ScanProgressUpdate(scan.Id, project.Name, ScanStatus.Running, "Downloading GitHub repository archive...", 8, 0),
+                    cancellationToken);
+
+                effectiveLocation = await gitHubDownloader.DownloadToTempDirectoryAsync(project.TargetLocation, cancellationToken);
+                tempGitHubRoot = Directory.GetParent(effectiveLocation)?.FullName ?? effectiveLocation;
+            }
+            else
+            {
+                effectiveLocation = project.TargetLocation;
+            }
+
+            var activeScanners = scanners.Where(s => s.Supports(project.TargetType)).ToList();
+            var requestContext = new ScanRequestContext(
+                scan.Id,
+                project.Name,
+                project.TargetType,
+                effectiveLocation);
+
+            await notifier.NotifyProgressAsync(
+                new ScanProgressUpdate(scan.Id, project.Name, ScanStatus.Running, "Initializing security engines...", 12, 0),
+                cancellationToken);
+
+            var totalFiles = 0;
+            var totalRules = 0;
+            var seenFingerprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             for (var index = 0; index < activeScanners.Count; index++)
             {
                 var scanner = activeScanners[index];
@@ -151,6 +174,13 @@ public sealed class ScanOrchestrator(
                     100,
                     scan.Findings.Count),
                 cancellationToken);
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(tempGitHubRoot) && Directory.Exists(tempGitHubRoot))
+            {
+                try { Directory.Delete(tempGitHubRoot, recursive: true); } catch { /* best-effort cleanup */ }
+            }
         }
 
         return scan;

@@ -18,6 +18,15 @@ public interface IOsvVulnerabilityClient
         CancellationToken cancellationToken = default);
 }
 
+public interface IGitHubRepoDownloader
+{
+    /// <summary>
+    /// Downloads and extracts a public GitHub repository archive into a temporary directory
+    /// with Zip-Slip path traversal protection. Caller is responsible for deleting the returned directory.
+    /// </summary>
+    Task<string> DownloadToTempDirectoryAsync(string repositoryUrl, CancellationToken cancellationToken = default);
+}
+
 public interface IScanNotificationService
 {
     Task NotifyProgressAsync(ScanProgressUpdate update, CancellationToken cancellationToken = default);

@@ -86,4 +86,20 @@ public sealed class TargetValidationGuardTests
         (await guard.ValidateAsync(TargetType.LocalDirectory, insidePath)).IsAllowed.Should().BeTrue();
         (await guard.ValidateAsync(TargetType.LocalDirectory, escapePath)).IsAllowed.Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("https://github.com/HitchItIs/SentinelGate", true)]
+    [InlineData("https://github.com/dotnet/runtime.git", true)]
+    [InlineData("https://github.com/HitchItIs/SentinelGate/tree/main", true)]
+    [InlineData("http://github.com/HitchItIs/SentinelGate", false)]
+    [InlineData("https://evil.example/HitchItIs/SentinelGate", false)]
+    [InlineData("file:///etc/passwd", false)]
+    public async Task ValidateAsync_ValidatesGitHubRepositoryUrls(string url, bool expectedAllowed)
+    {
+        var guard = new TargetValidationGuard(new TargetValidationOptions(), new FakeDnsResolver(new()));
+
+        var result = await guard.ValidateAsync(TargetType.GitRepository, url);
+
+        result.IsAllowed.Should().Be(expectedAllowed);
+    }
 }

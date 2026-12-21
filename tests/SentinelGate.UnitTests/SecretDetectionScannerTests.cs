@@ -41,6 +41,32 @@ public sealed class SecretDetectionScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task ScanAsync_DetectsModernAiSaasKeysAndCamelCaseVariables()
+    {
+        var openAiKey = "sk-" + "proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+        var anthropicKey = "sk-" + "ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+        var hfToken = "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+
+        await File.WriteAllTextAsync(
+            Path.Combine(_tempDir, "AiClient.cs"),
+            $$"""
+            public class AiClient
+            {
+                private const string OpenAi = "{{openAiKey}}";
+                private const string Claude = "{{anthropicKey}}";
+                private const string Hugging = "{{hfToken}}";
+                private const string myCustomApiKey = "9f82aK!mPq7#vLx4@zRn2$wYt6";
+            }
+            """);
+
+        var scanner = new SecretDetectionScanner();
+        var result = await scanner.ScanAsync(new ScanRequestContext(
+            Guid.NewGuid(), "AiKeysTest", TargetType.LocalDirectory, _tempDir));
+
+        result.Findings.Select(f => f.RuleId).Should().Contain(["SG-SEC-011", "SG-SEC-012", "SG-SEC-013", "SG-SEC-010"]);
+    }
+
+    [Fact]
     public void CalculateShannonEntropy_DistinguishesRandomSecretFromLowEntropyString()
     {
         var low = SecretDetectionScanner.CalculateShannonEntropy("aaaaaaaaaaaaaaaaaaaa");

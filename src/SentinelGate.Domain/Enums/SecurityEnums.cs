@@ -38,7 +38,8 @@ public enum TargetType
 {
     LocalDirectory = 0,
     HttpEndpoint = 1,
-    DemoVulnerableLab = 2
+    DemoVulnerableLab = 2,
+    GitRepository = 3
 }
 
 public enum UserRole

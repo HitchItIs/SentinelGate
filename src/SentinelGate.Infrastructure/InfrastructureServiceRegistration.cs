@@ -30,6 +30,12 @@ public static class InfrastructureServiceRegistration
             client.DefaultRequestHeaders.UserAgent.ParseAdd("SentinelGate/1.0");
         });
 
+        services.AddHttpClient<IGitHubRepoDownloader, GitHubArchiveDownloader>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(45);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SentinelGate/1.0");
+        });
+
         services.AddSingleton<IScanJobQueue, ScanJobQueue>();
         if (registerBackgroundWorker)
         {

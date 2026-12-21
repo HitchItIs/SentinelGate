@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using SentinelGate.Domain.Enums;
 
 namespace SentinelGate.Application.Security;
@@ -61,6 +62,10 @@ public sealed class TargetValidationGuard(
         "/root"
     ];
 
+    private static readonly Regex GitHubRepoUrlRegex = new(
+        @"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/tree/([A-Za-z0-9_./-]+))?/?$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     public async Task<TargetValidationResult> ValidateAsync(
         TargetType targetType,
         string targetLocation,
@@ -80,8 +85,21 @@ public sealed class TargetValidationGuard(
         {
             TargetType.HttpEndpoint => await ValidateHttpTargetAsync(targetLocation.Trim(), cancellationToken),
             TargetType.LocalDirectory => ValidateDirectoryTarget(targetLocation.Trim()),
+            TargetType.GitRepository => ValidateGitHubRepoUrl(targetLocation.Trim()),
             _ => new TargetValidationResult(false, $"Unsupported target type '{targetType}'.")
         };
+    }
+
+    public static TargetValidationResult ValidateGitHubRepoUrl(string url)
+    {
+        if (!GitHubRepoUrlRegex.IsMatch(url))
+        {
+            return new TargetValidationResult(
+                false,
+                "GitHub target must be a valid public repository URL (e.g. https://github.com/owner/repo).");
+        }
+
+        return new TargetValidationResult(true);
     }
 
     private async Task<TargetValidationResult> ValidateHttpTargetAsync(string url, CancellationToken cancellationToken)

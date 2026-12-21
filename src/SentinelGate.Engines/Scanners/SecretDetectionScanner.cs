@@ -84,14 +84,50 @@ public sealed partial class SecretDetectionScanner : ISecurityScanner
             "Rotate the Azure Storage account key and switch to Microsoft Entra ID RBAC authentication."),
         new(
             "SG-SEC-009",
-            "Google Cloud API Key Detected",
+            "Google Cloud / Gemini API Key Detected",
             FindingSeverity.High,
             new Regex(@"\b(AIza[0-9A-Za-z\-_]{35})\b", RegexOptions.Compiled),
-            "Restrict or rotate the Google Cloud API key in Google Cloud Console and move it to runtime configuration.")
+            "Restrict or rotate the Google Cloud / Gemini API key in Google Cloud Console and load it from environment variables."),
+        new(
+            "SG-SEC-011",
+            "OpenAI API Key Detected",
+            FindingSeverity.Critical,
+            new Regex(@"\b(sk-(?:proj|svcacct)-[A-Za-z0-9_-]{32,})\b", RegexOptions.Compiled),
+            "Revoke the exposed OpenAI API key immediately at platform.openai.com/api-keys and inject it via runtime secrets."),
+        new(
+            "SG-SEC-012",
+            "Anthropic Claude API Key Detected",
+            FindingSeverity.Critical,
+            new Regex(@"\b(sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{32,})\b", RegexOptions.Compiled),
+            "Revoke the Anthropic API key in console.anthropic.com and move it out of source control."),
+        new(
+            "SG-SEC-013",
+            "HuggingFace Access Token Detected",
+            FindingSeverity.High,
+            new Regex(@"\b(hf_[A-Za-z0-9]{30,})\b", RegexOptions.Compiled),
+            "Invalidate the HuggingFace token under Settings -> Access Tokens and rotate credentials."),
+        new(
+            "SG-SEC-014",
+            "SendGrid API Key Detected",
+            FindingSeverity.High,
+            new Regex(@"\b(SG\.[A-Za-z0-9_-]{20,24}\.[A-Za-z0-9_-]{40,46})\b", RegexOptions.Compiled),
+            "Delete the SendGrid API key immediately and issue a least-privilege replacement stored in a secret vault."),
+        new(
+            "SG-SEC-015",
+            "npm Access Token Detected",
+            FindingSeverity.High,
+            new Regex(@"\b(npm_[A-Za-z0-9]{32,})\b", RegexOptions.Compiled),
+            "Revoke the npm granular access token via npmjs.com and switch to OIDC trusted publishing in CI."),
+        new(
+            "SG-SEC-016",
+            "SentinelGate Scoped API Key Committed",
+            FindingSeverity.Critical,
+            new Regex(@"\b(sg_live_[A-Za-z0-9_-]{32,})\b", RegexOptions.Compiled),
+            "Revoke the leaked SentinelGate key under /api-keys immediately and supply it via SENTINELGATE_API_KEY secret.")
     ];
 
     private static readonly Regex GenericAssignmentRegex = new(
-        @"(?i)\b(?:api[_-]?key|client[_-]?secret|auth[_-]?token|secret[_-]?key|signing[_-]?key|master[_-]?password|jwt[_-]?secret)\b\s*[:=]\s*[""']([^""'\s]{16,})[""']",
+        @"(?i)[A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|bearer[_-]?token|client[_-]?secret|secret[_-]?key|signing[_-]?key|master[_-]?password|jwt[_-]?secret|webhook[_-]?secret|private[_-]?key)[""']?\s*[:=]\s*[""']([^""'\s]{16,})[""']",
         RegexOptions.Compiled);
 
     private static readonly string[] SafePlaceholderIndicators =
@@ -100,7 +136,7 @@ public sealed partial class SecretDetectionScanner : ISecurityScanner
     ];
 
     public bool Supports(TargetType targetType) =>
-        targetType is TargetType.LocalDirectory or TargetType.DemoVulnerableLab;
+        targetType is TargetType.LocalDirectory or TargetType.DemoVulnerableLab or TargetType.GitRepository;
 
     public async Task<ScannerExecutionResult> ScanAsync(
         ScanRequestContext context,

@@ -151,7 +151,8 @@ SentinelGate/
 - [x] Dual Auth (HttpOnly Cookies + SHA-256 hashed scoped API keys) & CLI-to-Server ingestion
 - [x] EF Core SQLite migrations, Fingerprint triage carry-over, and SHA-256 hash-chained audit ledger
 - [x] Unit & `WebApplicationFactory` integration test suites + GitHub Actions CI self-scan
-- [ ] Expanded 2026 AI/SaaS secret signatures (OpenAI, Anthropic, HuggingFace, SendGrid, npm/NuGet, camelCase variable matching)
+- [x] Direct public GitHub repository URL scanning (`GitHubArchiveDownloader` with Zip-Slip & 50 MB size protection)
+- [x] Expanded 2026 AI/SaaS secret signatures (OpenAI, Anthropic, HuggingFace, SendGrid, npm, SentinelGate `sg_live_`, camelCase variable matching)
 - [ ] Scheduled recurring scans & webhook/alert notifications (Slack / Discord / email)
 - [ ] Optional PostgreSQL storage provider & live dashboard screenshots
 
