@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -33,6 +34,17 @@ builder.Services.AddSingleton(runtimeOptions);
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1; // Trust only the immediate reverse-proxy hop; never clear KnownProxies blindly
+    options.RequireHeaderSymmetry = false;
+
+    var trustedProxies = builder.Configuration.GetSection("SentinelGate:TrustedProxies").Get<string[]>() ?? [];
+    foreach (var proxyIp in trustedProxies)
+    {
+        if (IPAddress.TryParse(proxyIp, out var parsed))
+        {
+            options.KnownProxies.Add(parsed);
+        }
+    }
 });
 
 builder.Services.AddSentinelGateApplication(opts =>

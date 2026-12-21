@@ -108,6 +108,11 @@ public sealed class SentinelGateApiIntegrationTests(SentinelGateWebFactory facto
 
         var blazorScript = await client.GetAsync("/_framework/blazor.web.js");
         blazorScript.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Verify ForwardedHeadersOptions restricts proxy hops and never clears KnownProxies blindly
+        var forwarded = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>>().Value;
+        forwarded.ForwardLimit.Should().Be(1);
+        forwarded.KnownProxies.Should().NotBeEmpty();
     }
 
     [Fact]
