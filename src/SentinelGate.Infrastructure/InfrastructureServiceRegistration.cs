@@ -22,6 +22,7 @@ public static class InfrastructureServiceRegistration
         services.AddScoped<IScanRepository, EfScanRepository>();
         services.AddScoped<IAuditLogger, HashChainedAuditLogger>();
         services.AddScoped<IApiKeyService, ApiKeyService>();
+        services.AddScoped<IUserAuthenticationService, UserAuthenticationService>();
         services.AddSingleton<IPasswordHasher, PasswordHasherService>();
 
         services.AddHttpClient<IOsvVulnerabilityClient, OsvApiClient>(client =>

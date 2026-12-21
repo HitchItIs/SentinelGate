@@ -76,33 +76,7 @@ public sealed class GitHubArchiveDownloader(HttpClient httpClient) : IGitHubRepo
                 }
             }
 
-            // Zip-Slip protected extraction (explicit scope closes archive handle before deleting zip on Windows)
-            var canonicalRoot = Path.GetFullPath(extractDir) + Path.DirectorySeparatorChar;
-            using (var archive = ZipFile.OpenRead(zipPath))
-            {
-                foreach (var entry in archive.Entries)
-                {
-                    if (string.IsNullOrEmpty(entry.Name))
-                    {
-                        continue;
-                    }
-
-                    var destinationPath = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
-                    if (!destinationPath.StartsWith(canonicalRoot, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new InvalidOperationException($"Blocked malicious Zip-Slip archive entry: '{entry.FullName}'.");
-                    }
-
-                    var parentDir = Path.GetDirectoryName(destinationPath);
-                    if (!string.IsNullOrEmpty(parentDir))
-                    {
-                        Directory.CreateDirectory(parentDir);
-                    }
-
-                    entry.ExtractToFile(destinationPath, overwrite: true);
-                }
-            }
-
+            ExtractArchiveSafely(zipPath, extractDir);
             File.Delete(zipPath);
             return extractDir;
         }
@@ -114,6 +88,41 @@ public sealed class GitHubArchiveDownloader(HttpClient httpClient) : IGitHubRepo
             }
 
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Extracts a ZIP archive into extractDir while blocking Zip-Slip path traversal entries (e.g. ../../evil).
+    /// </summary>
+    public static void ExtractArchiveSafely(string zipPath, string extractDir)
+    {
+        var canonicalRoot = Path.GetFullPath(extractDir);
+        if (!canonicalRoot.EndsWith(Path.DirectorySeparatorChar))
+        {
+            canonicalRoot += Path.DirectorySeparatorChar;
+        }
+
+        using var archive = ZipFile.OpenRead(zipPath);
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.Name))
+            {
+                continue;
+            }
+
+            var destinationPath = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
+            if (!destinationPath.StartsWith(canonicalRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Blocked malicious Zip-Slip archive entry: '{entry.FullName}'.");
+            }
+
+            var parentDir = Path.GetDirectoryName(destinationPath);
+            if (!string.IsNullOrEmpty(parentDir))
+            {
+                Directory.CreateDirectory(parentDir);
+            }
+
+            entry.ExtractToFile(destinationPath, overwrite: true);
         }
     }
 }

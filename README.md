@@ -54,19 +54,21 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the Architecture Decision R
 
 ---
 
-## Quick Start (Under 30 Seconds)
+## Quick Start
 
-### Option 1: Run Locally with .NET 10 SDK
+### Option 1: Run Locally in Development / Demo Mode
 
 ```bash
 git clone https://github.com/HitchItIs/SentinelGate.git
 cd SentinelGate
-dotnet run --project src/SentinelGate.Web
+dotnet run --project src/SentinelGate.Web --environment Development
 ```
 
-Open the URL printed in the console (e.g., `http://localhost:5000`). On first startup, SentinelGate automatically initializes SQLite, seeds demo RBAC accounts, and runs an initial scan of the **built-in Demo Vulnerable Microservice** so the dashboard is immediately populated.
+`appsettings.Development.json` opts into `SentinelGate:DemoMode = true`, which automatically runs EF Core SQLite migrations, seeds local demo RBAC accounts, and runs an initial scan of the **built-in Demo Vulnerable Microservice**.
 
-### Seeded Demo Accounts
+### Seeded Accounts (Development / `DemoMode=true` Only)
+
+> **Safe-by-Default:** `DemoMode` is **`false`** in `appsettings.json` and `docker-compose.yml`. Demo credentials are never created or shown on `/login` in Production.
 
 | Role | Username | Password | Permissions |
 | :--- | :--- | :--- | :--- |
@@ -77,9 +79,15 @@ Open the URL printed in the console (e.g., `http://localhost:5000`). On first st
 ### Option 2: Run with Docker Compose
 
 ```bash
-docker compose up --build
+# Production-safe default (DemoMode=false; supply your own initial admin passphrase)
+SENTINELGATE_ADMIN_PASSWORD="YourStrongPassphrase!2026" docker compose up --build
+
+# Or local portfolio evaluation with DemoMode explicitly opted in:
+docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
 # Open http://localhost:8080
 ```
+
+> **Offline vs. Online Capabilities:** Local repository scans, Secret/Entropy analysis, Roslyn C# AST SAST, and the offline CVE fallback run 100% air-gapped. Live OSV.dev CVE enrichment (6s timeout with graceful offline fallback), public GitHub archive scanning (`https://github.com/.../archive/HEAD.zip`), and external HTTP header audits require outbound HTTPS. See [SECURITY.md](SECURITY.md) for reverse-proxy TLS and audit-chain threat boundaries.
 
 ### Option 3: Run the DevSecOps CLI (`sentinel-cli`)
 
@@ -122,37 +130,42 @@ dotnet test SentinelGate.slnx --verbosity normal
 
 ---
 
-## Solution Structure
+## Solution Structure (6 Runtime Projects + 2 Test Projects)
 
 ```text
 SentinelGate/
 ├── src/
-│   ├── SentinelGate.Domain/          # Pure domain entities, enums, weighted SecurityScoreCalculator
-│   ├── SentinelGate.Application/     # 4 pluggable ISecurityScanner engines, Orchestrator, SARIF/HTML exporters
-│   ├── SentinelGate.Infrastructure/  # EF Core SQLite, PBKDF2-SHA512, SHA-256 Audit Chain, OSV.dev client, Channel Worker
-│   ├── SentinelGate.Web/             # ASP.NET Core 10 Blazor Server UI, Minimal REST API, SignalR Hub, SecurityHeadersMiddleware
-│   └── SentinelGate.Cli/             # Standalone DevSecOps CLI tool with CI/CD exit-code policy gates
+│   ├── SentinelGate.Domain/          # Pure domain entities, enums, weighted SecurityScoreCalculator (0 deps)
+│   ├── SentinelGate.Application/     # Orchestrator, TargetValidationGuard (SSRF/Path), SARIF/HTML exporters, contracts
+│   ├── SentinelGate.Engines/         # Roslyn C# AST SAST (9 rules), Secret/Entropy, OSV.dev CVE, HTTP Header scanners
+│   ├── SentinelGate.Infrastructure/  # EF Core SQLite + Migrations, PBKDF2, SHA-256 API Keys & Audit Chain, OSV & GitHub clients
+│   ├── SentinelGate.Web/             # ASP.NET Core 10 Blazor Radar/Graph UI, Minimal REST API, SignalR Hub, DualAuth
+│   └── SentinelGate.Cli/             # Standalone DevSecOps CLI tool with CI/CD exit-code policy gates & --upload
 ├── tests/
-│   ├── SentinelGate.UnitTests/       # Fast isolated xUnit + FluentAssertions tests
-│   └── SentinelGate.IntegrationTests/# Full ASP.NET Core WebApplicationFactory API, Auth, RBAC & Header tests
-├── .github/workflows/ci.yml          # Build, Test, Coverage & SentinelGate CLI self-scan dogfooding
+│   ├── SentinelGate.UnitTests/       # Clean Architecture boundary checks, Zip-Slip, SSRF, Roslyn AST, Secret, Audit tests
+│   └── SentinelGate.IntegrationTests/# WebApplicationFactory: SSRF bypasses, Audit tamper, DualAuth, RBAC, Prod defaults
+├── docs/
+│   ├── ARCHITECTURE.md               # Dependency graph, sequence diagrams, offline/TLS notes
+│   └── adr/                          # Architecture Decision Records (ADR-001 through ADR-004)
+├── .github/workflows/ci.yml          # Strict warnings-as-errors build, full test suite, & CLI self-scan gate
 ├── Dockerfile                        # Hardened multi-stage non-root container
-└── docker-compose.yml                # One-command local deployment
+├── docker-compose.yml                # Safe-by-default production compose (DemoMode=false)
+└── docker-compose.demo.yml           # Explicit local evaluation opt-in override
 ```
 
 ---
 
 ## Roadmap (Work in Progress)
 
-- [x] 5-project Clean Architecture (`Domain`, `Application`, `Engines`, `Infrastructure`, `Web`, `Cli`)
+- [x] 6-runtime-project Clean Architecture (`Domain`, `Application`, `Engines`, `Infrastructure`, `Web`, `Cli`) with CI-enforced boundary tests
 - [x] Roslyn `CSharpSyntaxTree` SAST engine with 9 modular `IRoslynSecurityRule` analyzers
-- [x] Secret leak detection (Shannon entropy + redaction), OSV.dev CVE scanning, HTTP header auditing
-- [x] DNS-resolved SSRF & path-traversal `TargetValidationPolicy` guardrails
-- [x] Dual Auth (HttpOnly Cookies + SHA-256 hashed scoped API keys) & CLI-to-Server ingestion
+- [x] Secret leak detection (Shannon entropy + redaction), OSV.dev CVE scanning (with air-gap fallback), HTTP header auditing
+- [x] DNS-resolved SSRF, path-traversal, and Zip-Slip guardrails + adversarial unit/integration tests
+- [x] Dual Auth (HttpOnly Cookies + SHA-256 hashed scoped API keys), safe-by-default `DemoMode` opt-in, & CLI upload
 - [x] EF Core SQLite migrations, Fingerprint triage carry-over, and SHA-256 hash-chained audit ledger
-- [x] Unit & `WebApplicationFactory` integration test suites + GitHub Actions CI self-scan
-- [x] Direct public GitHub repository URL scanning (`GitHubArchiveDownloader` with Zip-Slip & 50 MB size protection)
-- [x] Expanded 2026 AI/SaaS secret signatures (OpenAI, Anthropic, HuggingFace, SendGrid, npm, SentinelGate `sg_live_`, camelCase variable matching)
+- [x] Animated Threat Surface Radar + interactive curved Bezier Attack Graph (`/topology`) + DEFCON HUD
+- [x] Strict `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` with patched transitive NuGet dependencies
+- [ ] External KMS/Ed25519 audit-chain signing & WORM anchoring
 - [ ] Scheduled recurring scans & webhook/alert notifications (Slack / Discord / email)
 - [ ] Optional PostgreSQL storage provider & live dashboard screenshots
 

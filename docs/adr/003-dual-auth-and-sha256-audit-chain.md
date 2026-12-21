@@ -12,5 +12,5 @@ SentinelGate serves two distinct callers: interactive security analysts using th
 3. **SHA-256 Hash-Chained Audit Trail:** Each `AuditLogEntry` hashes the previous entry's `EntryHash` together with its canonical payload under a `SemaphoreSlim` lock, verifiable on demand via `/api/v1/audit/verify`.
 
 ## Consequences
-- **Positive:** Database disclosure does not reveal plaintext passwords or usable API keys; any direct SQLite tampering breaks chain verification at the exact altered row ID.
-- **Trade-off:** Lost API keys cannot be recovered and must be re-issued; hash chaining serializes audit writes (acceptable for AppSec event rates).
+- **Positive:** Database disclosure does not reveal plaintext passwords or usable API keys; accidental corruption or partial SQLite edits break chain verification at the exact altered row ID.
+- **Trade-off & Threat Model Limit:** Lost API keys cannot be recovered and must be re-issued; hash chaining serializes audit writes (acceptable for AppSec event rates). Importantly, a local SHA-256 chain does **not** defend against an attacker with full write access to the SQLite file who recomputes the entire chain from genesis — high-assurance production deployments should anchor chain head hashes to external WORM storage or sign entries with a KMS-backed key.

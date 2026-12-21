@@ -51,6 +51,26 @@ public interface IPasswordHasher
     bool VerifyPassword(string password, string storedHash, string storedSalt);
 }
 
+public interface IUserAuthenticationService
+{
+    Task<UserAccount?> AuthenticateAsync(string username, string password, CancellationToken cancellationToken = default);
+}
+
+public sealed class SentinelGateRuntimeOptions
+{
+    public const string SectionName = "SentinelGate";
+
+    /// <summary>
+    /// Explicit opt-in for local evaluation only. Must remain false in staging/production.
+    /// Enables seeded demo accounts, login credential hints, and baseline demo lab scan.
+    /// </summary>
+    public bool DemoMode { get; set; }
+
+    public bool SeedInitialDemoScan { get; set; }
+    public string BootstrapAdminUsername { get; set; } = "admin";
+    public string? BootstrapAdminPassword { get; set; }
+}
+
 public sealed record CreatedApiKeyResult(ApiKeyRecord Record, string PlaintextKey);
 
 public interface IApiKeyService

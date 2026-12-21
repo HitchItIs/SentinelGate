@@ -10,7 +10,9 @@ namespace SentinelGate.Infrastructure.Data;
 
 public static class DatabaseInitializer
 {
-    public static async Task InitializeAndSeedAsync(IServiceProvider serviceProvider, bool runInitialDemoScan = true)
+    public static async Task InitializeAndSeedAsync(
+        IServiceProvider serviceProvider,
+        SentinelGateRuntimeOptions runtimeOptions)
     {
         using var scope = serviceProvider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<SentinelGateDbContext>();
@@ -22,54 +24,86 @@ public static class DatabaseInitializer
 
         if (!await db.Users.AnyAsync())
         {
-            var (adminHash, adminSalt) = hasher.HashPassword("SentinelAdmin!2026");
-            var (analystHash, analystSalt) = hasher.HashPassword("AnalystDemo!2026");
-            var (viewerHash, viewerSalt) = hasher.HashPassword("ViewerDemo!2026");
+            if (runtimeOptions.DemoMode)
+            {
+                var (adminHash, adminSalt) = hasher.HashPassword("SentinelAdmin!2026");
+                var (analystHash, analystSalt) = hasher.HashPassword("AnalystDemo!2026");
+                var (viewerHash, viewerSalt) = hasher.HashPassword("ViewerDemo!2026");
 
-            db.Users.AddRange(
-                new UserAccount
+                db.Users.AddRange(
+                    new UserAccount
+                    {
+                        Username = "admin",
+                        DisplayName = "Security Admin",
+                        Email = "admin@sentinelgate.local",
+                        Role = UserRole.Admin,
+                        PasswordHash = adminHash,
+                        PasswordSalt = adminSalt
+                    },
+                    new UserAccount
+                    {
+                        Username = "analyst",
+                        DisplayName = "AppSec Analyst",
+                        Email = "analyst@sentinelgate.local",
+                        Role = UserRole.Analyst,
+                        PasswordHash = analystHash,
+                        PasswordSalt = analystSalt
+                    },
+                    new UserAccount
+                    {
+                        Username = "viewer",
+                        DisplayName = "Compliance Auditor",
+                        Email = "viewer@sentinelgate.local",
+                        Role = UserRole.Viewer,
+                        PasswordHash = viewerHash,
+                        PasswordSalt = viewerSalt
+                    });
+
+                await db.SaveChangesAsync();
+
+                await auditLogger.LogAsync(
+                    actor: "system",
+                    action: "DEMO_BOOTSTRAP",
+                    resource: "SentinelGate",
+                    details: "DemoMode enabled: initialized SQLite migrations, demo RBAC accounts, and SHA-256 audit chain.");
+            }
+            else if (!string.IsNullOrWhiteSpace(runtimeOptions.BootstrapAdminPassword))
+            {
+                var adminUsername = string.IsNullOrWhiteSpace(runtimeOptions.BootstrapAdminUsername)
+                    ? "admin"
+                    : runtimeOptions.BootstrapAdminUsername.Trim();
+                var (hash, salt) = hasher.HashPassword(runtimeOptions.BootstrapAdminPassword);
+
+                db.Users.Add(new UserAccount
                 {
-                    Username = "admin",
-                    DisplayName = "Security Admin",
-                    Email = "admin@sentinelgate.local",
+                    Username = adminUsername,
+                    DisplayName = "Administrator",
+                    Email = $"{adminUsername}@sentinelgate.local",
                     Role = UserRole.Admin,
-                    PasswordHash = adminHash,
-                    PasswordSalt = adminSalt
-                },
-                new UserAccount
-                {
-                    Username = "analyst",
-                    DisplayName = "AppSec Analyst",
-                    Email = "analyst@sentinelgate.local",
-                    Role = UserRole.Analyst,
-                    PasswordHash = analystHash,
-                    PasswordSalt = analystSalt
-                },
-                new UserAccount
-                {
-                    Username = "viewer",
-                    DisplayName = "Compliance Auditor",
-                    Email = "viewer@sentinelgate.local",
-                    Role = UserRole.Viewer,
-                    PasswordHash = viewerHash,
-                    PasswordSalt = viewerSalt
+                    PasswordHash = hash,
+                    PasswordSalt = salt
                 });
+                await db.SaveChangesAsync();
 
-            await db.SaveChangesAsync();
-
-            await auditLogger.LogAsync(
-                actor: "system",
-                action: "SYSTEM_BOOTSTRAP",
-                resource: "SentinelGate",
-                details: "Initialized SQLite store, PBKDF2-SHA512 RBAC accounts, and cryptographic audit chain.");
+                await auditLogger.LogAsync(
+                    actor: "system",
+                    action: "PRODUCTION_BOOTSTRAP",
+                    resource: "SentinelGate",
+                    details: $"Initialized production database with operator-supplied Admin '{adminUsername}'.");
+            }
+            else
+            {
+                logger.LogWarning(
+                    "SentinelGate started with DemoMode=false and no users exist. Set SentinelGate__BootstrapAdminPassword to create an initial Admin account, or opt into SentinelGate__DemoMode=true for local evaluation.");
+            }
         }
 
-        if (!await db.Projects.AnyAsync())
+        if (runtimeOptions.DemoMode && !await db.Projects.AnyAsync())
         {
             var demoProject = new ProjectTarget
             {
                 Name = "Demo Vulnerable Microservice",
-                Description = "Built-in intentionally vulnerable .NET + npm lab demonstrating secret detection, C# SAST, and CVE scanning.",
+                Description = "Built-in intentionally vulnerable .NET + npm lab demonstrating secret detection, Roslyn SAST, and CVE scanning.",
                 TargetType = TargetType.DemoVulnerableLab,
                 TargetLocation = "builtin://demo-lab"
             };
@@ -85,7 +119,7 @@ public static class DatabaseInitializer
             db.Projects.AddRange(demoProject, selfAuditProject);
             await db.SaveChangesAsync();
 
-            if (runInitialDemoScan)
+            if (runtimeOptions.SeedInitialDemoScan)
             {
                 try
                 {

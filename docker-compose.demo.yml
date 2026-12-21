@@ -1,0 +1,7 @@
+# Local Evaluation / Portfolio Demo Override (NEVER use in staging or production!)
+# Run with: docker compose -f docker-compose.yml -f docker-compose.demo.yml up --build
+services:
+  sentinelgate:
+    environment:
+      SentinelGate__DemoMode: "true"
+      SentinelGate__SeedInitialDemoScan: "true"

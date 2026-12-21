@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using SentinelGate.Application;
 using SentinelGate.Application.Interfaces;
 using SentinelGate.Application.Security;
@@ -24,7 +25,15 @@ builder.WebHost.UseStaticWebAssets();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Data Source=sentinelgate.db";
-var seedDemoScan = builder.Configuration.GetValue("SentinelGate:SeedInitialDemoScan", true);
+
+var runtimeOptions = new SentinelGateRuntimeOptions();
+builder.Configuration.GetSection(SentinelGateRuntimeOptions.SectionName).Bind(runtimeOptions);
+builder.Services.AddSingleton(runtimeOptions);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+});
 
 builder.Services.AddSentinelGateApplication(opts =>
 {
@@ -89,8 +98,9 @@ builder.Services.AddHttpContextAccessor();
 
 var app = builder.Build();
 
-await DatabaseInitializer.InitializeAndSeedAsync(app.Services, runInitialDemoScan: seedDemoScan);
+await DatabaseInitializer.InitializeAndSeedAsync(app.Services, runtimeOptions);
 
+app.UseForwardedHeaders();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
 if (!app.Environment.IsDevelopment())

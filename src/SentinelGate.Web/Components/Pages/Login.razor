@@ -1,6 +1,7 @@
 @page "/login"
 @attribute [AllowAnonymous]
 @layout EmptyLayout
+@inject SentinelGateRuntimeOptions RuntimeOptions
 
 <div class="login-shell">
   <div class="login-card">
@@ -36,7 +37,7 @@
 
       <div style="margin-bottom:13px">
         <label class="form-label" for="username">Operator ID</label>
-        <input id="username" name="username" class="input mono" value="admin" required autocomplete="username" />
+        <input id="username" name="username" class="input mono" value="@(RuntimeOptions.DemoMode ? "admin" : "")" required autocomplete="username" />
       </div>
 
       <div style="margin-bottom:18px">
@@ -49,14 +50,17 @@
       </button>
     </form>
 
-    <div style="margin-top:18px;padding:12px;background:var(--bg-terminal);border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
-      <div class="kpi-label" style="margin-bottom:6px">Seeded Review Clearances</div>
-      <div class="mono" style="font-size:11px;line-height:1.85;color:var(--text-secondary)">
-        <div><span style="color:var(--signal-cyan)">ADMIN</span> &nbsp;&nbsp; admin / SentinelAdmin!2026</div>
-        <div><span style="color:var(--signal-emerald)">ANALYST</span> &nbsp;analyst / AnalystDemo!2026</div>
-        <div><span style="color:var(--text-muted)">VIEWER</span> &nbsp; viewer / ViewerDemo!2026</div>
+    @if (RuntimeOptions.DemoMode)
+    {
+      <div style="margin-top:18px;padding:12px;background:var(--bg-terminal);border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
+        <div class="kpi-label" style="margin-bottom:6px">DemoMode Active // Review Clearances</div>
+        <div class="mono" style="font-size:11px;line-height:1.85;color:var(--text-secondary)">
+          <div><span style="color:var(--signal-cyan)">ADMIN</span> &nbsp;&nbsp; admin / SentinelAdmin!2026</div>
+          <div><span style="color:var(--signal-emerald)">ANALYST</span> &nbsp;analyst / AnalystDemo!2026</div>
+          <div><span style="color:var(--text-muted)">VIEWER</span> &nbsp; viewer / ViewerDemo!2026</div>
+        </div>
       </div>
-    </div>
+    }
   </div>
 </div>
 

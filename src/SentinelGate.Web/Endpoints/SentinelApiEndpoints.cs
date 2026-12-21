@@ -2,13 +2,11 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.EntityFrameworkCore;
 using SentinelGate.Application.Interfaces;
 using SentinelGate.Application.Security;
 using SentinelGate.Application.Services;
 using SentinelGate.Domain.Entities;
 using SentinelGate.Domain.Enums;
-using SentinelGate.Infrastructure.Data;
 
 namespace SentinelGate.Web.Endpoints;
 
@@ -49,11 +47,10 @@ public static class SentinelApiEndpoints
             timestampUtc = DateTimeOffset.UtcNow
         })).AllowAnonymous();
 
-        // Cookie Auth Form Endpoints (standard HTTP POST so browsers & Blazor set HttpOnly cookies cleanly)
+        // Cookie Auth Form Endpoints (delegates credential verification to Application/Infrastructure via IUserAuthenticationService)
         app.MapPost("/auth/login", async (
             HttpContext httpContext,
-            SentinelGateDbContext db,
-            IPasswordHasher hasher,
+            IUserAuthenticationService authService,
             IAuditLogger auditLogger) =>
         {
             var form = await httpContext.Request.ReadFormAsync();
@@ -61,10 +58,8 @@ public static class SentinelApiEndpoints
             var password = form["password"].ToString();
             var returnUrl = form["returnUrl"].ToString();
 
-            var user = await db.Users.FirstOrDefaultAsync(u =>
-                u.Username.ToLower() == username.ToLower() && u.IsActive);
-
-            if (user is null || !hasher.VerifyPassword(password, user.PasswordHash, user.PasswordSalt))
+            var user = await authService.AuthenticateAsync(username, password, httpContext.RequestAborted);
+            if (user is null)
             {
                 await auditLogger.LogAsync(
                     actor: string.IsNullOrWhiteSpace(username) ? "anonymous" : username,
@@ -74,9 +69,6 @@ public static class SentinelApiEndpoints
 
                 return Results.Redirect("/login?error=invalid");
             }
-
-            user.LastLoginAtUtc = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
 
             var claims = new List<Claim>
             {

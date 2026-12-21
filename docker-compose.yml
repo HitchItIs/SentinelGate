@@ -9,7 +9,14 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: "Data Source=/app/data/sentinelgate.db"
-      SentinelGate__SeedInitialDemoScan: "true"
+      SentinelGate__DataProtectionKeysPath: "/app/data/keys"
+      # Safe-by-default: DemoMode is disabled in Production.
+      # Provide your own initial admin password via env var (e.g. SENTINELGATE_ADMIN_PASSWORD),
+      # or use docker-compose.demo.yml for local evaluation only.
+      SentinelGate__DemoMode: "false"
+      SentinelGate__SeedInitialDemoScan: "false"
+      SentinelGate__BootstrapAdminUsername: "${SENTINELGATE_ADMIN_USER:-admin}"
+      SentinelGate__BootstrapAdminPassword: "${SENTINELGATE_ADMIN_PASSWORD:-}"
     volumes:
       - sentinelgate_data:/app/data
     restart: unless-stopped

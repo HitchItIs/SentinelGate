@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <AnalysisLevel>latest</AnalysisLevel>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Authors>Can-Luca Oelker</Authors>
     <Product>SentinelGate</Product>
     <Description>Self-Hosted Application Security, Secret Detection, and Vulnerability Posture Platform built with .NET 10.</Description>
