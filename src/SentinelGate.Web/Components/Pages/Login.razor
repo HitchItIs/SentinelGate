@@ -1,0 +1,63 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@layout EmptyLayout
+
+<div class="login-shell">
+  <div class="login-card">
+    <div class="brand" style="border-bottom:none;padding:0 0 18px 0;margin-bottom:6px">
+      <div class="brand-icon">SG</div>
+      <div>
+        <div class="brand-title">SentinelGate</div>
+        <div class="brand-sub">Application Security Platform</div>
+      </div>
+    </div>
+
+    <p class="muted" style="margin-top:0;font-size:13.5px">
+      Sign in with your RBAC account to launch scans, triage findings, and verify audit integrity.
+    </p>
+
+    @if (Error == "invalid")
+    {
+      <div class="alert alert-error">Invalid username or password. Please try again.</div>
+    }
+    else if (Error == "forbidden")
+    {
+      <div class="alert alert-error">Your current role does not have permission for that action.</div>
+    }
+
+    <form method="post" action="/auth/login">
+      <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
+
+      <div style="margin-bottom:14px">
+        <label class="form-label" for="username">Username</label>
+        <input id="username" name="username" class="input" value="admin" required autocomplete="username" />
+      </div>
+
+      <div style="margin-bottom:18px">
+        <label class="form-label" for="password">Password</label>
+        <input id="password" name="password" type="password" class="input" placeholder="Enter password" required autocomplete="current-password" />
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:11px">
+        Sign In to SentinelGate
+      </button>
+    </form>
+
+    <div class="card" style="margin-top:20px;margin-bottom:0;background:#0a1120;padding:14px">
+      <div class="kpi-label" style="margin-bottom:8px">Seeded Demo Accounts (PBKDF2-SHA512)</div>
+      <div class="mono" style="font-size:12px;line-height:1.8;color:#cbd5e1">
+        <div><strong>Admin:</strong> admin / SentinelAdmin!2026</div>
+        <div><strong>Analyst:</strong> analyst / AnalystDemo!2026</div>
+        <div><strong>Viewer:</strong> viewer / ViewerDemo!2026</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")]
+    public string? Error { get; set; }
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+}

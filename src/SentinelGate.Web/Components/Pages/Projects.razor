@@ -1,0 +1,213 @@
+@page "/projects"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IScanRepository Repository
+@inject IScanJobQueue ScanQueue
+@inject IAuditLogger AuditLogger
+@inject SentinelGate.Application.Security.ITargetValidationGuard TargetGuard
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="page-header">
+  <div>
+    <h1>Monitored Targets</h1>
+    <p>Register local repositories, live HTTP/HTTPS endpoints, or demo labs for continuous security auditing.</p>
+  </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_message))
+{
+  <div class="alert alert-success">@_message</div>
+}
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+  <div class="alert alert-error">@_error</div>
+}
+
+<AuthorizeView Roles="Admin,Analyst">
+  <div class="card">
+    <h2 style="margin-top:0;font-size:17px">Register New Security Target</h2>
+    <div class="form-grid">
+      <div>
+        <label class="form-label">Project Name</label>
+        <input class="input" @bind="_newName" placeholder="e.g. Payment Gateway API" />
+      </div>
+      <div>
+        <label class="form-label">Target Type</label>
+        <select class="select" @bind="_newType">
+          <option value="@TargetType.LocalDirectory">Local Source Directory</option>
+          <option value="@TargetType.HttpEndpoint">Live HTTP/HTTPS Endpoint</option>
+          <option value="@TargetType.DemoVulnerableLab">Built-In Demo Vulnerable Lab</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label">Location (Path or URL)</label>
+        <input class="input" @bind="_newLocation" placeholder="@GetLocationPlaceholder()" />
+      </div>
+    </div>
+    <div style="margin-bottom:14px">
+      <label class="form-label">Description</label>
+      <input class="input" @bind="_newDescription" placeholder="Short description of this application or endpoint" />
+    </div>
+    <button class="btn btn-primary" @onclick="CreateProjectAsync">Add Target &amp; Run Initial Scan</button>
+  </div>
+</AuthorizeView>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:17px">Registered Targets (@_projects.Count)</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Type</th>
+        <th>Target Location</th>
+        <th>Latest Score</th>
+        <th>Last Scanned</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach (var p in _projects)
+      {
+        <tr>
+          <td>
+            <strong>@p.Name</strong>
+            @if (!string.IsNullOrWhiteSpace(p.Description))
+            {
+              <div class="muted" style="font-size:12px">@p.Description</div>
+            }
+          </td>
+          <td><span class="badge sev-Info">@p.TargetType</span></td>
+          <td class="mono muted">@p.TargetLocation</td>
+          <td>
+            @if (p.LatestGrade is not null)
+            {
+              <span class="grade-badge @GetGradeCss(p.LatestGrade)">@p.LatestGrade</span>
+              <span class="mono muted" style="margin-left:5px">@p.LatestScore</span>
+            }
+            else
+            {
+              <span class="muted">Pending</span>
+            }
+          </td>
+          <td class="mono muted">@(p.LastScannedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
+          <td>
+            <div class="flex-row">
+              <AuthorizeView Roles="Admin,Analyst">
+                <button class="btn btn-secondary btn-sm" @onclick="() => ScanTargetAsync(p)">Scan Now</button>
+              </AuthorizeView>
+              <AuthorizeView Roles="Admin">
+                <button class="btn btn-danger btn-sm" @onclick="() => DeleteTargetAsync(p.Id, p.Name)">Delete</button>
+              </AuthorizeView>
+            </div>
+          </td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@code {
+    private IReadOnlyList<ProjectTarget> _projects = [];
+    private string _newName = string.Empty;
+    private string _newDescription = string.Empty;
+    private TargetType _newType = TargetType.HttpEndpoint;
+    private string _newLocation = string.Empty;
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync() => _projects = await Repository.GetProjectsAsync();
+
+    private async Task CreateProjectAsync()
+    {
+        _error = null;
+        _message = null;
+
+        var effectiveLocation = _newType == TargetType.DemoVulnerableLab && string.IsNullOrWhiteSpace(_newLocation)
+            ? "builtin://demo-lab"
+            : _newLocation.Trim();
+
+        if (string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(effectiveLocation))
+        {
+            _error = "Please provide both a project name and a target path or URL.";
+            return;
+        }
+
+        var validation = await TargetGuard.ValidateAsync(_newType, effectiveLocation);
+        if (!validation.IsAllowed)
+        {
+            _error = $"Blocked by security policy: {validation.Reason}";
+            return;
+        }
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = authState.User.Identity?.Name ?? "analyst";
+
+        var created = await Repository.AddProjectAsync(new ProjectTarget
+        {
+            Name = _newName.Trim(),
+            Description = _newDescription.Trim(),
+            TargetType = _newType,
+            TargetLocation = effectiveLocation
+        });
+
+        await AuditLogger.LogAsync(actor, "PROJECT_CREATED", $"Project/{created.Id}", $"Registered target '{created.Name}' ({created.TargetType}).");
+
+        var scan = await Repository.CreateScanAsync(new SecurityScan
+        {
+            ProjectTargetId = created.Id,
+            TriggeredBy = actor,
+            Status = ScanStatus.Queued
+        });
+
+        await ScanQueue.EnqueueAsync(scan.Id);
+
+        _newName = string.Empty;
+        _newDescription = string.Empty;
+        _newLocation = string.Empty;
+        _message = $"Registered '{created.Name}' and queued initial security scan.";
+        await LoadAsync();
+    }
+
+    private async Task ScanTargetAsync(ProjectTarget target)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = authState.User.Identity?.Name ?? "analyst";
+
+        var scan = await Repository.CreateScanAsync(new SecurityScan
+        {
+            ProjectTargetId = target.Id,
+            TriggeredBy = actor,
+            Status = ScanStatus.Queued
+        });
+
+        await ScanQueue.EnqueueAsync(scan.Id);
+        await AuditLogger.LogAsync(actor, "SCAN_QUEUED", $"Scan/{scan.Id}", $"Queued scan for '{target.Name}'.");
+        _message = $"Scan queued for '{target.Name}'. Visit Security Scans to view results.";
+    }
+
+    private async Task DeleteTargetAsync(Guid id, string name)
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = authState.User.Identity?.Name ?? "admin";
+
+        await Repository.DeleteProjectAsync(id);
+        await AuditLogger.LogAsync(actor, "PROJECT_DELETED", $"Project/{id}", $"Deleted target '{name}'.");
+        _message = $"Removed target '{name}'.";
+        await LoadAsync();
+    }
+
+    private string GetLocationPlaceholder() => _newType switch
+    {
+        TargetType.HttpEndpoint => "https://example.com or http://localhost:5000",
+        TargetType.LocalDirectory => @"C:\Repos\MyDotNetApp",
+        _ => "builtin://demo-lab"
+    };
+
+    private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
+        : grade.StartsWith('B') ? "grade-B"
+        : grade.StartsWith('C') ? "grade-C"
+        : grade.StartsWith('D') ? "grade-D"
+        : "grade-F";
+}

@@ -1,0 +1,69 @@
+@page "/audit"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IAuditLogger AuditLogger
+
+<div class="page-header">
+  <div>
+    <h1>Tamper-Evident Audit Trail</h1>
+    <p>Every security event is cryptographically linked using SHA-256 hash chaining to detect retroactive tampering.</p>
+  </div>
+  <button class="btn btn-primary" @onclick="VerifyIntegrityAsync">
+    Verify Cryptographic Chain
+  </button>
+</div>
+
+@if (_verification is not null)
+{
+  <div class="alert @(_verification.IsValid ? "alert-success" : "alert-error")">
+    <strong>@(_verification.IsValid ? "CHAIN VERIFIED:" : "TAMPER ALERT:")</strong> @_verification.Message
+  </div>
+}
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:17px">Append-Only Audit Ledger (@_entries.Count entries)</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Timestamp (UTC)</th>
+        <th>Actor</th>
+        <th>Action</th>
+        <th>Resource</th>
+        <th>Details</th>
+        <th>SHA-256 Hash</th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach (var entry in _entries)
+      {
+        <tr>
+          <td class="mono muted">@entry.Id</td>
+          <td class="mono muted">@entry.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+          <td class="mono"><strong>@entry.Actor</strong></td>
+          <td><span class="badge sev-Info">@entry.Action</span></td>
+          <td class="mono muted">@entry.Resource</td>
+          <td>@entry.Details</td>
+          <td class="mono" style="color:var(--accent)" title="@entry.EntryHash">@entry.EntryHash[..14]...</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@code {
+    private IReadOnlyList<AuditLogEntry> _entries = [];
+    private AuditVerificationResult? _verification;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _entries = await AuditLogger.GetRecentAsync(100);
+        _verification = await AuditLogger.VerifyChainIntegrityAsync();
+    }
+
+    private async Task VerifyIntegrityAsync()
+    {
+        _entries = await AuditLogger.GetRecentAsync(100);
+        _verification = await AuditLogger.VerifyChainIntegrityAsync();
+    }
+}

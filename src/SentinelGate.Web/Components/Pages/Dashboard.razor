@@ -1,0 +1,251 @@
+@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IScanRepository Repository
+@inject IScanJobQueue ScanQueue
+@inject IAuditLogger AuditLogger
+@inject ScanEventBroadcaster Broadcaster
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="page-header">
+  <div>
+    <h1>Security Posture Overview</h1>
+    <p>Continuous secret detection, C# SAST, OSV.dev CVE auditing, and HTTP header posture.</p>
+  </div>
+  <AuthorizeView Roles="Admin,Analyst">
+    <div class="flex-row">
+      <button class="btn btn-primary" @onclick="RunDemoLabScanAsync" disabled="@_isTriggering">
+        @(_isTriggering ? "Queueing..." : "Run Demo Lab Scan")
+      </button>
+      <a href="/scans" class="btn btn-secondary">New Custom Scan</a>
+    </div>
+  </AuthorizeView>
+</div>
+
+@if (_liveProgress is not null)
+{
+  <div class="progress-banner">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <div>
+        <strong>Live Scan: @_liveProgress.ProjectName</strong>
+        <span class="muted"> — @_liveProgress.Phase</span>
+      </div>
+      <div class="mono">@_liveProgress.ProgressPercent% (@_liveProgress.FindingsSoFar findings)</div>
+    </div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" style="width:@(_liveProgress.ProgressPercent)%"></div>
+    </div>
+  </div>
+}
+
+@if (_summary is not null)
+{
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Posture Score</div>
+      <div class="kpi-value flex-row">
+        <span class="grade-badge @GetGradeCss(_summary.AverageSecurityGrade)">@_summary.AverageSecurityGrade</span>
+        <span>@_summary.AverageSecurityScore</span>
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Critical Risks</div>
+      <div class="kpi-value" style="color:var(--critical)">@_summary.ActiveCriticalFindings</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">High Risks</div>
+      <div class="kpi-value" style="color:var(--high)">@_summary.ActiveHighFindings</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Medium / Low</div>
+      <div class="kpi-value" style="color:var(--medium)">@_summary.ActiveMediumFindings / @_summary.ActiveLowFindings</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Targets / Scans</div>
+      <div class="kpi-value">@_summary.TotalProjects / @_summary.TotalScans</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="margin:0;font-size:17px">Security Posture Score Trend</h2>
+      <span class="muted mono" style="font-size:12px">Latest @TrendScans.Count completed scan(s)</span>
+    </div>
+    @if (TrendScans.Count == 0)
+    {
+      <p class="muted">Complete a scan to plot posture score history.</p>
+    }
+    else
+    {
+      <svg viewBox="0 0 640 160" style="width:100%;height:160px;display:block;background:#0a1120;border:1px solid var(--border);border-radius:10px">
+        <line x1="36" y1="25" x2="620" y2="25" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="36" y1="80" x2="620" y2="80" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="36" y1="135" x2="620" y2="135" stroke="#1e293b" />
+        @((MarkupString)"<text x=\"8\" y=\"29\" fill=\"#64748b\" font-size=\"10\">100</text>")
+        @((MarkupString)"<text x=\"14\" y=\"84\" fill=\"#64748b\" font-size=\"10\">50</text>")
+        @((MarkupString)"<text x=\"20\" y=\"139\" fill=\"#64748b\" font-size=\"10\">0</text>")
+        @if (TrendScans.Count > 1)
+        {
+          <polyline fill="none" stroke="#10b981" stroke-width="2.5" points="@BuildTrendPolyline()" />
+        }
+        @for (var i = 0; i < TrendScans.Count; i++)
+        {
+          var pt = GetTrendPoint(i, TrendScans[i].SecurityScore);
+          var scoreLabel = TrendScans[i].SecurityScore;
+          <circle cx="@pt.X" cy="@pt.Y" r="5" fill="#06b6d4" stroke="#070b14" stroke-width="2">
+            <title>@TrendScans[i].ProjectTarget?.Name — @TrendScans[i].SecurityGrade (@scoreLabel/100)</title>
+          </circle>
+          @((MarkupString)$"<text x=\"{pt.X}\" y=\"{pt.Y - 10}\" text-anchor=\"middle\" fill=\"#cbd5e1\" font-size=\"10\">{scoreLabel}</text>")
+        }
+      </svg>
+    }
+  </div>
+}
+
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+    <h2 style="margin:0;font-size:18px">Recent Security Scans</h2>
+    <a href="/scans" class="muted" style="font-size:13px">View all scans &rarr;</a>
+  </div>
+
+  @if (_recentScans.Count == 0)
+  {
+    <p class="muted">No scans recorded yet. Trigger a Demo Lab scan above to get started.</p>
+  }
+  else
+  {
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Project Target</th>
+          <th>Status</th>
+          <th>Grade</th>
+          <th>Findings</th>
+          <th>Triggered By</th>
+          <th>Timestamp (UTC)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach (var scan in _recentScans)
+        {
+          <tr>
+            <td><strong>@(scan.ProjectTarget?.Name ?? "Target")</strong></td>
+            <td><span class="badge status-@scan.Status">@scan.Status</span></td>
+            <td>
+              <span class="grade-badge @GetGradeCss(scan.SecurityGrade)">@scan.SecurityGrade</span>
+              <span class="muted mono" style="margin-left:6px">@scan.SecurityScore/100</span>
+            </td>
+            <td>
+              @{
+                var active = scan.Findings.Count(f => f.IsActiveRisk);
+              }
+              <strong>@active</strong> <span class="muted">active / @scan.Findings.Count total</span>
+            </td>
+            <td class="mono">@scan.TriggeredBy</td>
+            <td class="mono muted">@scan.QueuedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+            <td><a href="/scans/@scan.Id" class="btn btn-secondary btn-sm">Inspect</a></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</div>
+
+@code {
+    private DashboardSummary? _summary;
+    private IReadOnlyList<SecurityScan> _recentScans = [];
+    private ScanProgressUpdate? _liveProgress;
+    private bool _isTriggering;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Broadcaster.OnProgress += HandleProgress;
+        await ReloadDataAsync();
+    }
+
+    private async Task ReloadDataAsync()
+    {
+        _summary = await Repository.GetDashboardSummaryAsync();
+        _recentScans = await Repository.GetRecentScansAsync(10);
+    }
+
+    private async Task RunDemoLabScanAsync()
+    {
+        _isTriggering = true;
+        try
+        {
+            var projects = await Repository.GetProjectsAsync();
+            var demo = projects.FirstOrDefault(p => p.TargetType == TargetType.DemoVulnerableLab)
+                       ?? projects.FirstOrDefault();
+
+            if (demo is null)
+            {
+                return;
+            }
+
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var actor = authState.User.Identity?.Name ?? "analyst";
+
+            var scan = await Repository.CreateScanAsync(new SecurityScan
+            {
+                ProjectTargetId = demo.Id,
+                TriggeredBy = actor,
+                Status = ScanStatus.Queued
+            });
+
+            await ScanQueue.EnqueueAsync(scan.Id);
+            await AuditLogger.LogAsync(actor, "SCAN_QUEUED", $"Scan/{scan.Id}", $"Dashboard quick-scan queued for '{demo.Name}'.");
+            await ReloadDataAsync();
+        }
+        finally
+        {
+            _isTriggering = false;
+        }
+    }
+
+    private void HandleProgress(ScanProgressUpdate update)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            _liveProgress = update;
+            if (update.Status is ScanStatus.Completed or ScanStatus.Failed)
+            {
+                await ReloadDataAsync();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private IReadOnlyList<SecurityScan> TrendScans => _recentScans
+        .Where(s => s.Status == ScanStatus.Completed)
+        .OrderBy(s => s.CompletedAtUtc ?? s.QueuedAtUtc)
+        .TakeLast(10)
+        .ToList();
+
+    private (int X, int Y) GetTrendPoint(int index, int score)
+    {
+        var count = TrendScans.Count;
+        var x = count <= 1
+            ? 320
+            : 56 + (int)Math.Round(index * (544.0 / (count - 1)));
+        var y = 135 - (int)Math.Round(Math.Clamp(score, 0, 100) * 1.1);
+        return (x, y);
+    }
+
+    private string BuildTrendPolyline() =>
+        string.Join(" ", TrendScans.Select((s, i) =>
+        {
+            var pt = GetTrendPoint(i, s.SecurityScore);
+            return $"{pt.X},{pt.Y}";
+        }));
+
+    private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
+        : grade.StartsWith('B') ? "grade-B"
+        : grade.StartsWith('C') ? "grade-C"
+        : grade.StartsWith('D') ? "grade-D"
+        : "grade-F";
+
+    public void Dispose() => Broadcaster.OnProgress -= HandleProgress;
+}

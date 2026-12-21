@@ -1,0 +1,176 @@
+@page "/api-keys"
+@attribute [Authorize(Roles = "Admin,Analyst")]
+@rendermode InteractiveServer
+@inject IApiKeyService KeyService
+@inject IAuditLogger AuditLogger
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="page-header">
+  <div>
+    <h1>Scoped API Keys (CLI &amp; CI/CD)</h1>
+    <p>Issue SHA-256 hashed keys for <code>sentinel-cli --upload</code> and GitHub Actions pipelines. Plaintext keys are shown only once.</p>
+  </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_newlyIssuedKey))
+{
+  <div class="alert alert-success">
+    <div style="font-weight:700;margin-bottom:6px">New API Key Issued — Copy Now (Never Shown Again)</div>
+    <div class="code-block" style="margin:6px 0">@_newlyIssuedKey</div>
+    <div class="mono" style="font-size:12px;color:#cbd5e1">
+      Usage: <code>dotnet run --project src/SentinelGate.Cli -- demo --upload http://localhost:5000 --api-key @_newlyIssuedKey</code>
+    </div>
+  </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+  <div class="alert alert-success">@_statusMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+  <div class="alert alert-error">@_error</div>
+}
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:17px">Generate New Scoped API Key</h2>
+  <div class="form-grid">
+    <div>
+      <label class="form-label">Key Label</label>
+      <input class="input" @bind="_keyName" placeholder="e.g. GitHub Actions CI" />
+    </div>
+    <div>
+      <label class="form-label">Role Scope</label>
+      <select class="select" @bind="_keyRole">
+        <option value="@UserRole.Analyst">Analyst (Upload Scans &amp; Triage)</option>
+        <option value="@UserRole.Viewer">Viewer (Read-Only API)</option>
+        @if (_isAdmin)
+        {
+          <option value="@UserRole.Admin">Admin (Full Control)</option>
+        }
+      </select>
+    </div>
+    <div>
+      <label class="form-label">Expires In (Days)</label>
+      <input class="input" type="number" min="1" max="365" @bind="_expiresInDays" />
+    </div>
+    <div style="display:flex;align-items:flex-end">
+      <button class="btn btn-primary" @onclick="CreateKeyAsync">Issue API Key</button>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:17px">Issued API Keys (@_keys.Count)</h2>
+  @if (_keys.Count == 0)
+  {
+    <p class="muted">No API keys issued yet. Create one above to connect <code>sentinel-cli</code>.</p>
+  }
+  else
+  {
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Prefix</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Created By</th>
+          <th>Last Used (UTC)</th>
+          <th>Expires (UTC)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach (var key in _keys)
+        {
+          <tr>
+            <td><strong>@key.Name</strong></td>
+            <td class="mono" style="color:var(--cyan)">@key.KeyPrefix...</td>
+            <td><span class="badge sev-Info">@key.Role</span></td>
+            <td>
+              <span class="badge @(key.IsActive ? "status-Completed" : "status-Failed")">
+                @(key.RevokedAtUtc.HasValue ? "Revoked" : key.IsActive ? "Active" : "Expired")
+              </span>
+            </td>
+            <td class="mono muted">@key.CreatedBy</td>
+            <td class="mono muted">@(key.LastUsedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "Never")</td>
+            <td class="mono muted">@(key.ExpiresAtUtc?.ToString("yyyy-MM-dd") ?? "Never")</td>
+            <td>
+              @if (key.IsActive)
+              {
+                <button class="btn btn-danger btn-sm" @onclick="() => RevokeKeyAsync(key.Id, key.Name)">Revoke</button>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+</div>
+
+@code {
+    private IReadOnlyList<ApiKeyRecord> _keys = [];
+    private string _keyName = "CI/CD Pipeline Key";
+    private UserRole _keyRole = UserRole.Analyst;
+    private int _expiresInDays = 90;
+    private bool _isAdmin;
+    private string? _newlyIssuedKey;
+    private string? _statusMessage;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        _isAdmin = auth.User.IsInRole("Admin");
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _keys = await KeyService.ListKeysAsync();
+
+    private async Task CreateKeyAsync()
+    {
+        _error = null;
+        _statusMessage = null;
+        _newlyIssuedKey = null;
+
+        if (string.IsNullOrWhiteSpace(_keyName))
+        {
+            _error = "Please enter a descriptive label for the API key.";
+            return;
+        }
+
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = auth.User.Identity?.Name ?? "analyst";
+
+        if (_keyRole == UserRole.Admin && !_isAdmin)
+        {
+            _error = "Only Admin users can issue Admin-scoped API keys.";
+            return;
+        }
+
+        var created = await KeyService.CreateKeyAsync(_keyName, _keyRole, actor, _expiresInDays);
+        await AuditLogger.LogAsync(
+            actor,
+            "API_KEY_CREATED",
+            $"ApiKey/{created.Record.Id}",
+            $"Issued {created.Record.Role} API key '{created.Record.Name}' ({created.Record.KeyPrefix}...).");
+
+        _newlyIssuedKey = created.PlaintextKey;
+        _keyName = string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task RevokeKeyAsync(Guid id, string name)
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = auth.User.Identity?.Name ?? "analyst";
+
+        if (await KeyService.RevokeKeyAsync(id))
+        {
+            await AuditLogger.LogAsync(actor, "API_KEY_REVOKED", $"ApiKey/{id}", $"Revoked API key '{name}'.");
+            _statusMessage = $"Revoked API key '{name}'. Any CLI or CI pipeline using it will immediately be rejected.";
+            await LoadAsync();
+        }
+    }
+}

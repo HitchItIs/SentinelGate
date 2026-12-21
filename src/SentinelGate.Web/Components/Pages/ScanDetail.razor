@@ -1,0 +1,195 @@
+@page "/scans/{ScanId:guid}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IScanRepository Repository
+@inject IAuditLogger AuditLogger
+@inject AuthenticationStateProvider AuthStateProvider
+
+@if (_scan is null)
+{
+  <div class="card">
+    <h2>Scan Not Found</h2>
+    <a href="/scans" class="btn btn-secondary">Back to Scans</a>
+  </div>
+}
+else
+{
+  <div class="page-header">
+    <div>
+      <h1>@(_scan.ProjectTarget?.Name ?? "Security Scan")</h1>
+      <p class="mono">
+        Scan @_scan.Id &bull; @_scan.FilesScanned files &bull; @_scan.RulesEvaluated rules &bull; Status: @_scan.Status
+      </p>
+    </div>
+    <div class="flex-row">
+      <span class="grade-badge @GetGradeCss(_scan.SecurityGrade)">@_scan.SecurityGrade (@_scan.SecurityScore/100)</span>
+      <a href="/api/v1/scans/@_scan.Id/export/sarif" target="_blank" class="btn btn-secondary">Export SARIF</a>
+      <a href="/api/v1/scans/@_scan.Id/export/html" target="_blank" class="btn btn-primary">Export HTML Report</a>
+    </div>
+  </div>
+
+  @if (!string.IsNullOrWhiteSpace(_triageFeedback))
+  {
+    <div class="alert alert-success">@_triageFeedback</div>
+  }
+
+  <div class="card">
+    <div class="form-grid" style="margin-bottom:0">
+      <div>
+        <label class="form-label">Filter by Severity</label>
+        <select class="select" @bind="_severityFilter">
+          <option value="">All Severities</option>
+          @foreach (var sev in Enum.GetValues<FindingSeverity>())
+          {
+            <option value="@sev">@sev</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="form-label">Filter by Category</label>
+        <select class="select" @bind="_categoryFilter">
+          <option value="">All Categories</option>
+          @foreach (var cat in Enum.GetValues<ScanCategory>())
+          {
+            <option value="@cat">@cat</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="form-label">Filter by Status</label>
+        <select class="select" @bind="_statusFilter">
+          <option value="">All Statuses</option>
+          @foreach (var st in Enum.GetValues<FindingStatus>())
+          {
+            <option value="@st">@st</option>
+          }
+        </select>
+      </div>
+    </div>
+  </div>
+
+  @if (FilteredFindings.Count == 0)
+  {
+    <div class="card">
+      <h3 style="margin-top:0">Zero Findings Match Current Filter</h3>
+      <p class="muted">No active issues matched the selected criteria.</p>
+    </div>
+  }
+  else
+  {
+    @foreach (var finding in FilteredFindings)
+    {
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
+          <div>
+            <div class="flex-row" style="margin-bottom:6px">
+              <span class="badge sev-@finding.Severity">@finding.Severity</span>
+              <span class="badge status-@finding.Status">@finding.Status</span>
+              <span class="badge @(finding.IsNew ? "badge-new" : "badge-returning")">
+                @(finding.IsNew ? "NEW" : "RETURNING")
+              </span>
+              <span class="mono muted">@finding.RuleId</span>
+              @if (!string.IsNullOrWhiteSpace(finding.CweId))
+              {
+                <span class="mono muted">@finding.CweId</span>
+              }
+              @if (!string.IsNullOrWhiteSpace(finding.CveId))
+              {
+                <span class="mono" style="color:var(--high)">@finding.CveId</span>
+              }
+            </div>
+            <h3 style="margin:0 0 6px 0">@finding.Title</h3>
+            <div class="mono muted" style="font-size:12.5px">
+              @finding.Location@(finding.LineNumber.HasValue ? $":{finding.LineNumber}" : "") &bull; @finding.OwaspCategory
+            </div>
+          </div>
+
+          <AuthorizeView Roles="Admin,Analyst">
+            <div class="flex-row">
+              <select class="select" style="width:165px" value="@finding.Status"
+                      @onchange="e => UpdateTriageStatusAsync(finding.Id, e.Value?.ToString())">
+                @foreach (var st in Enum.GetValues<FindingStatus>())
+                {
+                  <option value="@st">@st</option>
+                }
+              </select>
+            </div>
+          </AuthorizeView>
+        </div>
+
+        <p style="margin:12px 0 8px 0">@finding.Description</p>
+
+        @if (!string.IsNullOrWhiteSpace(finding.RedactedSnippet))
+        {
+          <div class="code-block">@finding.RedactedSnippet</div>
+        }
+
+        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:8px;padding:10px 14px;font-size:13.5px">
+          <strong style="color:#34d399">Remediation:</strong> @finding.Remediation
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(finding.TriagedBy))
+        {
+          <div class="muted mono" style="margin-top:8px;font-size:11.5px">
+            Last triaged by @finding.TriagedBy at @finding.TriagedAtUtc?.ToString("yyyy-MM-dd HH:mm") UTC
+          </div>
+        }
+      </div>
+    }
+  }
+}
+
+@code {
+    [Parameter] public Guid ScanId { get; set; }
+
+    private SecurityScan? _scan;
+    private string _severityFilter = string.Empty;
+    private string _categoryFilter = string.Empty;
+    private string _statusFilter = string.Empty;
+    private string? _triageFeedback;
+
+    private IReadOnlyList<SecurityFinding> FilteredFindings => _scan is null
+        ? []
+        : _scan.Findings
+            .Where(f => string.IsNullOrEmpty(_severityFilter) || f.Severity.ToString() == _severityFilter)
+            .Where(f => string.IsNullOrEmpty(_categoryFilter) || f.Category.ToString() == _categoryFilter)
+            .Where(f => string.IsNullOrEmpty(_statusFilter) || f.Status.ToString() == _statusFilter)
+            .OrderByDescending(f => f.Severity)
+            .ThenBy(f => f.Location)
+            .ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _scan = await Repository.GetScanWithFindingsAsync(ScanId);
+    }
+
+    private async Task UpdateTriageStatusAsync(Guid findingId, string? rawStatus)
+    {
+        if (!Enum.TryParse<FindingStatus>(rawStatus, out var newStatus))
+        {
+            return;
+        }
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = authState.User.Identity?.Name ?? "analyst";
+
+        var updated = await Repository.UpdateFindingTriageAsync(findingId, newStatus, null, actor);
+        if (updated is not null)
+        {
+            await AuditLogger.LogAsync(
+                actor,
+                "FINDING_TRIAGED",
+                $"Finding/{findingId}",
+                $"Changed finding '{updated.RuleId}' status to {newStatus}.");
+
+            _scan = await Repository.GetScanWithFindingsAsync(ScanId);
+            _triageFeedback = $"Updated '{updated.RuleId}' to {newStatus}. Posture score recalculated: {_scan?.SecurityGrade} ({_scan?.SecurityScore}/100).";
+        }
+    }
+
+    private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
+        : grade.StartsWith('B') ? "grade-B"
+        : grade.StartsWith('C') ? "grade-C"
+        : grade.StartsWith('D') ? "grade-D"
+        : "grade-F";
+}

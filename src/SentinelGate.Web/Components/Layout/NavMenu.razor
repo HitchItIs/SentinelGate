@@ -1,0 +1,44 @@
+@using System.Security.Claims
+
+<aside class="sidebar">
+  <div>
+    <div class="brand">
+      <div class="brand-icon">SG</div>
+      <div>
+        <div class="brand-title">SentinelGate</div>
+        <div class="brand-sub">AppSec Posture</div>
+      </div>
+    </div>
+
+    <nav class="nav-list">
+      <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+      <NavLink class="nav-link" href="/scans">Security Scans</NavLink>
+      <NavLink class="nav-link" href="/projects">Monitored Targets</NavLink>
+      <AuthorizeView Roles="Admin,Analyst">
+        <NavLink class="nav-link" href="/api-keys">API Keys (CLI)</NavLink>
+      </AuthorizeView>
+      <NavLink class="nav-link" href="/audit">Tamper-Evident Audit</NavLink>
+    </nav>
+  </div>
+
+  <div class="sidebar-footer">
+    <AuthorizeView>
+      <Authorized>
+        <div class="user-pill">
+          <div style="font-weight:700">@context.User.Identity?.Name</div>
+          <div class="muted" style="font-size:12px">
+            Role: <strong>@context.User.FindFirst(ClaimTypes.Role)?.Value</strong>
+          </div>
+        </div>
+        <form method="post" action="/auth/logout">
+          <button type="submit" class="btn btn-secondary" style="width:100%;justify-content:center">
+            Sign Out
+          </button>
+        </form>
+      </Authorized>
+      <NotAuthorized>
+        <a href="/login" class="btn btn-primary" style="width:100%;justify-content:center">Sign In</a>
+      </NotAuthorized>
+    </AuthorizeView>
+  </div>
+</aside>

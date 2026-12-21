@@ -1,0 +1,161 @@
+@page "/scans"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IDisposable
+@inject IScanRepository Repository
+@inject IScanJobQueue ScanQueue
+@inject IAuditLogger AuditLogger
+@inject ScanEventBroadcaster Broadcaster
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="page-header">
+  <div>
+    <h1>Security Scans</h1>
+    <p>Trigger asynchronous multi-engine scans and track live execution progress.</p>
+  </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_statusMessage))
+{
+  <div class="alert alert-success">@_statusMessage</div>
+}
+
+@if (_liveProgress is not null)
+{
+  <div class="progress-banner">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><strong>@_liveProgress.ProjectName</strong> — @_liveProgress.Phase</div>
+      <div class="mono">@_liveProgress.ProgressPercent%</div>
+    </div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" style="width:@(_liveProgress.ProgressPercent)%"></div>
+    </div>
+  </div>
+}
+
+<AuthorizeView Roles="Admin,Analyst">
+  <div class="card">
+    <h2 style="margin-top:0;font-size:17px">Launch New Security Scan</h2>
+    <div class="form-grid">
+      <div>
+        <label class="form-label">Select Monitored Target</label>
+        <select class="select" @bind="_selectedProjectId">
+          @foreach (var project in _projects)
+          {
+            <option value="@project.Id">@project.Name (@project.TargetType)</option>
+          }
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <button class="btn btn-primary" @onclick="TriggerSelectedScanAsync" disabled="@(_selectedProjectId == Guid.Empty)">
+          Queue Background Scan
+        </button>
+      </div>
+    </div>
+  </div>
+</AuthorizeView>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:17px">Scan Execution History</h2>
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Target</th>
+        <th>Status</th>
+        <th>Score &amp; Grade</th>
+        <th>Files / Rules</th>
+        <th>Findings</th>
+        <th>Triggered By</th>
+        <th>Started (UTC)</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      @foreach (var scan in _scans)
+      {
+        <tr>
+          <td><strong>@(scan.ProjectTarget?.Name ?? "Target")</strong></td>
+          <td><span class="badge status-@scan.Status">@scan.Status</span></td>
+          <td>
+            <span class="grade-badge @GetGradeCss(scan.SecurityGrade)">@scan.SecurityGrade</span>
+            <span class="mono muted" style="margin-left:6px">@scan.SecurityScore</span>
+          </td>
+          <td class="mono muted">@scan.FilesScanned / @scan.RulesEvaluated</td>
+          <td>@scan.Findings.Count</td>
+          <td class="mono">@scan.TriggeredBy</td>
+          <td class="mono muted">@scan.QueuedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+          <td><a href="/scans/@scan.Id" class="btn btn-secondary btn-sm">Details</a></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@code {
+    private IReadOnlyList<ProjectTarget> _projects = [];
+    private IReadOnlyList<SecurityScan> _scans = [];
+    private Guid _selectedProjectId;
+    private string? _statusMessage;
+    private ScanProgressUpdate? _liveProgress;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Broadcaster.OnProgress += HandleProgress;
+        await LoadAsync();
+        if (_projects.Count > 0)
+        {
+            _selectedProjectId = _projects[0].Id;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _projects = await Repository.GetProjectsAsync();
+        _scans = await Repository.GetRecentScansAsync(30);
+    }
+
+    private async Task TriggerSelectedScanAsync()
+    {
+        var project = _projects.FirstOrDefault(p => p.Id == _selectedProjectId);
+        if (project is null)
+        {
+            return;
+        }
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = authState.User.Identity?.Name ?? "analyst";
+
+        var scan = await Repository.CreateScanAsync(new SecurityScan
+        {
+            ProjectTargetId = project.Id,
+            TriggeredBy = actor,
+            Status = ScanStatus.Queued
+        });
+
+        await ScanQueue.EnqueueAsync(scan.Id);
+        await AuditLogger.LogAsync(actor, "SCAN_QUEUED", $"Scan/{scan.Id}", $"Manual scan queued for '{project.Name}'.");
+        _statusMessage = $"Queued scan for '{project.Name}'. Live worker updates will appear below.";
+        await LoadAsync();
+    }
+
+    private void HandleProgress(ScanProgressUpdate update)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            _liveProgress = update;
+            if (update.Status is ScanStatus.Completed or ScanStatus.Failed)
+            {
+                await LoadAsync();
+            }
+            StateHasChanged();
+        });
+    }
+
+    private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
+        : grade.StartsWith('B') ? "grade-B"
+        : grade.StartsWith('C') ? "grade-C"
+        : grade.StartsWith('D') ? "grade-D"
+        : "grade-F";
+
+    public void Dispose() => Broadcaster.OnProgress -= HandleProgress;
+}
