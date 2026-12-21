@@ -1,18 +1,48 @@
 @page "/projects"
 @attribute [Authorize]
 @rendermode InteractiveServer
+@implements IDisposable
 @inject IScanRepository Repository
 @inject IScanJobQueue ScanQueue
 @inject IAuditLogger AuditLogger
+@inject ScanEventBroadcaster Broadcaster
 @inject SentinelGate.Application.Security.ITargetValidationGuard TargetGuard
 @inject AuthenticationStateProvider AuthStateProvider
 
 <div class="page-header">
   <div>
+    <div class="page-kicker">03 // Asset Registry</div>
     <h1>Monitored Targets</h1>
-    <p>Register local repositories, live HTTP/HTTPS endpoints, or demo labs for continuous security auditing.</p>
+    <p>Register public GitHub repositories, live HTTP/HTTPS endpoints, or local directories for continuous AppSec auditing.</p>
   </div>
+  <AuthorizeView Roles="Admin,Analyst">
+    <button class="btn btn-primary" @onclick="() => _showCreatePanel = !_showCreatePanel">
+      @(_showCreatePanel ? "Close Drawer" : "+ Register Target")
+    </button>
+  </AuthorizeView>
 </div>
+
+@if (_liveProgress is not null)
+{
+  <div class="progress-banner">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <div class="mono">
+        <span style="color:var(--signal-cyan)">@(_liveProgress.Status == ScanStatus.Completed ? "SCAN COMPLETE //" : _liveProgress.Status == ScanStatus.Failed ? "SCAN FAILED //" : "LIVE SCAN //")</span>
+        <strong>@_liveProgress.ProjectName</strong> &mdash; @_liveProgress.Phase
+      </div>
+      <div class="flex-row">
+        <span class="mono">@_liveProgress.ProgressPercent%</span>
+        @if (_liveProgress.Status == ScanStatus.Completed)
+        {
+          <a href="/scans/@_liveProgress.ScanId" class="btn btn-primary btn-sm">Inspect Report &rarr;</a>
+        }
+      </div>
+    </div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" style="width:@(_liveProgress.ProgressPercent)%"></div>
+    </div>
+  </div>
+}
 
 @if (!string.IsNullOrWhiteSpace(_message))
 {
@@ -24,46 +54,58 @@
 }
 
 <AuthorizeView Roles="Admin,Analyst">
-  <div class="card">
-    <h2 style="margin-top:0;font-size:17px">Register New Security Target</h2>
-    <div class="form-grid">
-      <div>
-        <label class="form-label">Project Name</label>
-        <input class="input" @bind="_newName" placeholder="e.g. Payment Gateway API" />
+  @if (_showCreatePanel)
+  {
+    <div class="card" style="border-color:var(--border-active)">
+      <div class="card-header">
+        <h2 class="card-title">Register New Target &amp; Queue Initial Scan</h2>
+        <span class="mono muted">SSRF + Zip-Slip Guard Active</span>
       </div>
-      <div>
-        <label class="form-label">Target Type</label>
-        <select class="select" @bind="_newType">
-          <option value="@TargetType.GitRepository">GitHub Repository URL (Public)</option>
-          <option value="@TargetType.HttpEndpoint">Live HTTP/HTTPS Endpoint</option>
-          <option value="@TargetType.LocalDirectory">Local Source Directory</option>
-          <option value="@TargetType.DemoVulnerableLab">Built-In Demo Vulnerable Lab</option>
-        </select>
+      <div class="form-grid">
+        <div>
+          <label class="form-label">Target Name</label>
+          <input class="input" @bind="_newName" placeholder="e.g. SentinelGate GitHub" />
+        </div>
+        <div>
+          <label class="form-label">Target Type</label>
+          <select class="select" @bind="_newType">
+            <option value="@TargetType.GitRepository">GitHub Repository URL (Public)</option>
+            <option value="@TargetType.HttpEndpoint">Live HTTP/HTTPS Endpoint</option>
+            <option value="@TargetType.LocalDirectory">Local Source Directory</option>
+            <option value="@TargetType.DemoVulnerableLab">Built-In Demo Vulnerable Lab</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">Location (URL or Path)</label>
+          <input class="input mono" @bind="_newLocation" placeholder="@GetLocationPlaceholder()" />
+        </div>
       </div>
-      <div>
-        <label class="form-label">Location (Path or URL)</label>
-        <input class="input" @bind="_newLocation" placeholder="@GetLocationPlaceholder()" />
+      <div style="margin-bottom:14px">
+        <label class="form-label">Description (Optional)</label>
+        <input class="input" @bind="_newDescription" placeholder="Short tactical summary of this repository or service" />
+      </div>
+      <div class="flex-row">
+        <button class="btn btn-primary" @onclick="CreateProjectAsync">Register &amp; Execute Scan</button>
+        <button class="btn btn-secondary" @onclick="() => _showCreatePanel = false">Cancel</button>
       </div>
     </div>
-    <div style="margin-bottom:14px">
-      <label class="form-label">Description</label>
-      <input class="input" @bind="_newDescription" placeholder="Short description of this application or endpoint" />
-    </div>
-    <button class="btn btn-primary" @onclick="CreateProjectAsync">Add Target &amp; Run Initial Scan</button>
-  </div>
+  }
 </AuthorizeView>
 
 <div class="card">
-  <h2 style="margin-top:0;font-size:17px">Registered Targets (@_projects.Count)</h2>
+  <div class="card-header">
+    <h2 class="card-title">Registered Targets</h2>
+    <span class="mono muted">@_projects.Count asset(s)</span>
+  </div>
   <table class="data-table">
     <thead>
       <tr>
-        <th>Name</th>
+        <th>Asset</th>
         <th>Type</th>
-        <th>Target Location</th>
-        <th>Latest Score</th>
-        <th>Last Scanned</th>
-        <th>Actions</th>
+        <th>Location</th>
+        <th>Posture</th>
+        <th>Last Scanned (UTC)</th>
+        <th style="text-align:right">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -74,7 +116,7 @@
             <strong>@p.Name</strong>
             @if (!string.IsNullOrWhiteSpace(p.Description))
             {
-              <div class="muted" style="font-size:12px">@p.Description</div>
+              <div class="muted" style="font-size:11.5px">@p.Description</div>
             }
           </td>
           <td><span class="badge sev-Info">@p.TargetType</span></td>
@@ -83,18 +125,22 @@
             @if (p.LatestGrade is not null)
             {
               <span class="grade-badge @GetGradeCss(p.LatestGrade)">@p.LatestGrade</span>
-              <span class="mono muted" style="margin-left:5px">@p.LatestScore</span>
+              <span class="mono muted" style="margin-left:6px">@p.LatestScore</span>
             }
             else
             {
-              <span class="muted">Pending</span>
+              <span class="badge status-Queued">Pending</span>
             }
           </td>
-          <td class="mono muted">@(p.LastScannedAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "-")</td>
-          <td>
-            <div class="flex-row">
+          <td class="mono muted">@(p.LastScannedAtUtc?.ToString("yyyy-MM-dd HH:mm:ss") ?? "-")</td>
+          <td style="text-align:right">
+            <div class="flex-row" style="justify-content:flex-end">
+              @if (_latestScanByProject.TryGetValue(p.Id, out var latestScanId))
+              {
+                <a href="/scans/@latestScanId" class="btn btn-secondary btn-sm">Inspect</a>
+              }
               <AuthorizeView Roles="Admin,Analyst">
-                <button class="btn btn-secondary btn-sm" @onclick="() => ScanTargetAsync(p)">Scan Now</button>
+                <button class="btn btn-primary btn-sm" @onclick="() => ScanTargetAsync(p)">Scan</button>
               </AuthorizeView>
               <AuthorizeView Roles="Admin">
                 <button class="btn btn-danger btn-sm" @onclick="() => DeleteTargetAsync(p.Id, p.Name)">Delete</button>
@@ -109,6 +155,9 @@
 
 @code {
     private IReadOnlyList<ProjectTarget> _projects = [];
+    private Dictionary<Guid, Guid> _latestScanByProject = [];
+    private ScanProgressUpdate? _liveProgress;
+    private bool _showCreatePanel = true;
     private string _newName = string.Empty;
     private string _newDescription = string.Empty;
     private TargetType _newType = TargetType.GitRepository;
@@ -116,9 +165,33 @@
     private string? _message;
     private string? _error;
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Broadcaster.OnProgress += HandleProgress;
+        await LoadAsync();
+    }
 
-    private async Task LoadAsync() => _projects = await Repository.GetProjectsAsync();
+    private async Task LoadAsync()
+    {
+        _projects = await Repository.GetProjectsAsync();
+        var recent = await Repository.GetRecentScansAsync(50);
+        _latestScanByProject = recent
+            .GroupBy(s => s.ProjectTargetId)
+            .ToDictionary(g => g.Key, g => g.First().Id);
+    }
+
+    private void HandleProgress(ScanProgressUpdate update)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            _liveProgress = update;
+            if (update.Status is ScanStatus.Completed or ScanStatus.Failed)
+            {
+                await LoadAsync();
+            }
+            StateHasChanged();
+        });
+    }
 
     private async Task CreateProjectAsync()
     {
@@ -131,14 +204,14 @@
 
         if (string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(effectiveLocation))
         {
-            _error = "Please provide both a project name and a target path or URL.";
+            _error = "Please provide both a target name and a repository URL / path.";
             return;
         }
 
         var validation = await TargetGuard.ValidateAsync(_newType, effectiveLocation);
         if (!validation.IsAllowed)
         {
-            _error = $"Blocked by security policy: {validation.Reason}";
+            _error = $"BLOCKED BY POLICY: {validation.Reason}";
             return;
         }
 
@@ -167,12 +240,14 @@
         _newName = string.Empty;
         _newDescription = string.Empty;
         _newLocation = string.Empty;
-        _message = $"Registered '{created.Name}' and queued initial security scan.";
+        _showCreatePanel = false;
+        _message = $"Queued scan for '{created.Name}'. Live telemetry streaming above.";
         await LoadAsync();
     }
 
     private async Task ScanTargetAsync(ProjectTarget target)
     {
+        _error = null;
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var actor = authState.User.Identity?.Name ?? "analyst";
 
@@ -185,7 +260,7 @@
 
         await ScanQueue.EnqueueAsync(scan.Id);
         await AuditLogger.LogAsync(actor, "SCAN_QUEUED", $"Scan/{scan.Id}", $"Queued scan for '{target.Name}'.");
-        _message = $"Scan queued for '{target.Name}'. Visit Security Scans to view results.";
+        _message = $"Queued scan for '{target.Name}'.";
     }
 
     private async Task DeleteTargetAsync(Guid id, string name)
@@ -212,4 +287,6 @@
         : grade.StartsWith('C') ? "grade-C"
         : grade.StartsWith('D') ? "grade-D"
         : "grade-F";
+
+    public void Dispose() => Broadcaster.OnProgress -= HandleProgress;
 }

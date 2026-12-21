@@ -10,28 +10,30 @@
 
 <div class="page-header">
   <div>
-    <h1>Security Posture Overview</h1>
-    <p>Continuous secret detection, C# SAST, OSV.dev CVE auditing, and HTTP header posture.</p>
+    <div class="page-kicker">01 // Tactical AppSec Telemetry</div>
+    <h1>Security Posture Command</h1>
+    <p>Unified Roslyn AST analysis, secret entropy scanning, live OSV.dev CVEs, and HTTP posture intelligence.</p>
   </div>
   <AuthorizeView Roles="Admin,Analyst">
     <div class="flex-row">
       <button class="btn btn-primary" @onclick="RunDemoLabScanAsync" disabled="@_isTriggering">
         @(_isTriggering ? "Queueing..." : "Run Demo Lab Scan")
       </button>
-      <a href="/scans" class="btn btn-secondary">New Custom Scan</a>
+      <a href="/projects" class="btn btn-secondary">Scan GitHub Repo</a>
     </div>
   </AuthorizeView>
 </div>
 
-@if (_liveProgress is not null)
+@if (_liveProgress is not null && _liveProgress.Status == ScanStatus.Running)
 {
   <div class="progress-banner">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-      <div>
-        <strong>Live Scan: @_liveProgress.ProjectName</strong>
-        <span class="muted"> — @_liveProgress.Phase</span>
+      <div class="mono">
+        <span style="color:var(--signal-cyan)">ACTIVE SCAN //</span>
+        <strong>@_liveProgress.ProjectName</strong>
+        <span class="muted"> &mdash; @_liveProgress.Phase</span>
       </div>
-      <div class="mono">@_liveProgress.ProgressPercent% (@_liveProgress.FindingsSoFar findings)</div>
+      <div class="mono">@_liveProgress.ProgressPercent% &middot; @_liveProgress.FindingsSoFar findings</div>
     </div>
     <div class="progress-bar-track">
       <div class="progress-bar-fill" style="width:@(_liveProgress.ProgressPercent)%"></div>
@@ -41,88 +43,153 @@
 
 @if (_summary is not null)
 {
-  <div class="kpi-grid">
-    <div class="kpi-card">
-      <div class="kpi-label">Posture Score</div>
-      <div class="kpi-value flex-row">
+  <div class="telemetry-strip">
+    <div class="telemetry-cell">
+      <div class="kpi-label">Posture Index</div>
+      <div class="kpi-value">
         <span class="grade-badge @GetGradeCss(_summary.AverageSecurityGrade)">@_summary.AverageSecurityGrade</span>
-        <span>@_summary.AverageSecurityScore</span>
+        <span>@_summary.AverageSecurityScore<span class="kpi-sub">/100</span></span>
       </div>
     </div>
-    <div class="kpi-card">
+    <div class="telemetry-cell">
       <div class="kpi-label">Critical Risks</div>
-      <div class="kpi-value" style="color:var(--critical)">@_summary.ActiveCriticalFindings</div>
+      <div class="kpi-value" style="color:var(--signal-critical)">@_summary.ActiveCriticalFindings</div>
     </div>
-    <div class="kpi-card">
+    <div class="telemetry-cell">
       <div class="kpi-label">High Risks</div>
-      <div class="kpi-value" style="color:var(--high)">@_summary.ActiveHighFindings</div>
+      <div class="kpi-value" style="color:var(--signal-high)">@_summary.ActiveHighFindings</div>
     </div>
-    <div class="kpi-card">
+    <div class="telemetry-cell">
       <div class="kpi-label">Medium / Low</div>
-      <div class="kpi-value" style="color:var(--medium)">@_summary.ActiveMediumFindings / @_summary.ActiveLowFindings</div>
+      <div class="kpi-value">
+        <span style="color:var(--signal-medium)">@_summary.ActiveMediumFindings</span>
+        <span class="kpi-sub">/</span>
+        <span style="color:var(--signal-low)">@_summary.ActiveLowFindings</span>
+      </div>
     </div>
-    <div class="kpi-card">
+    <div class="telemetry-cell">
       <div class="kpi-label">Targets / Scans</div>
-      <div class="kpi-value">@_summary.TotalProjects / @_summary.TotalScans</div>
+      <div class="kpi-value">@_summary.TotalProjects<span class="kpi-sub">/ @_summary.TotalScans</span></div>
     </div>
   </div>
 
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-      <h2 style="margin:0;font-size:17px">Security Posture Score Trend</h2>
-      <span class="muted mono" style="font-size:12px">Latest @TrendScans.Count completed scan(s)</span>
+  <div class="grid-2col">
+    <div class="card" style="margin-bottom:0">
+      <div class="card-header">
+        <h2 class="card-title">Posture Score Telemetry</h2>
+        <span class="mono muted">@TrendScans.Count completed run(s)</span>
+      </div>
+
+      @if (TrendScans.Count == 0)
+      {
+        <p class="muted mono" style="padding:36px 0;text-align:center">NO COMPLETED SCANS IN TELEMETRY BUFFER</p>
+      }
+      else
+      {
+        <svg viewBox="0 0 640 160" style="width:100%;height:158px;display:block;background:var(--bg-terminal);border:1px solid var(--border-subtle);border-radius:2px">
+          <defs>
+            <linearGradient id="sgAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          <line x1="38" y1="22" x2="622" y2="22" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+          <line x1="38" y1="78" x2="622" y2="78" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+          <line x1="38" y1="134" x2="622" y2="134" stroke="rgba(255,255,255,0.12)" />
+          @((MarkupString)"<text x=\"8\" y=\"26\" fill=\"#526173\" font-family=\"Consolas,monospace\" font-size=\"10\">100</text>")
+          @((MarkupString)"<text x=\"14\" y=\"82\" fill=\"#526173\" font-family=\"Consolas,monospace\" font-size=\"10\">50</text>")
+          @((MarkupString)"<text x=\"20\" y=\"138\" fill=\"#526173\" font-family=\"Consolas,monospace\" font-size=\"10\">0</text>")
+          @if (TrendScans.Count > 1)
+          {
+            <polygon fill="url(#sgAreaGrad)" points="@BuildTrendArea()" />
+            <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="@BuildTrendPolyline()" />
+          }
+          @for (var i = 0; i < TrendScans.Count; i++)
+          {
+            var pt = GetTrendPoint(i, TrendScans[i].SecurityScore);
+            var scoreLabel = TrendScans[i].SecurityScore;
+            <circle cx="@pt.X" cy="@pt.Y" r="4" fill="#05070a" stroke="#38bdf8" stroke-width="2">
+              <title>@TrendScans[i].ProjectTarget?.Name — @TrendScans[i].SecurityGrade (@scoreLabel/100)</title>
+            </circle>
+            @((MarkupString)$"<text x=\"{pt.X}\" y=\"{pt.Y - 9}\" text-anchor=\"middle\" fill=\"#94a3b8\" font-family=\"Consolas,monospace\" font-size=\"10\">{scoreLabel}</text>")
+          }
+        </svg>
+      }
+
+      @{
+        var totalActive = _summary.ActiveCriticalFindings + _summary.ActiveHighFindings + _summary.ActiveMediumFindings + _summary.ActiveLowFindings;
+      }
+      <div style="margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="kpi-label">Active Risk Distribution</span>
+          <span class="mono muted">@totalActive active findings</span>
+        </div>
+        <div class="dist-bar">
+          @if (totalActive > 0)
+          {
+            <div class="dist-seg-critical" style="width:@Pct(_summary.ActiveCriticalFindings, totalActive)%"></div>
+            <div class="dist-seg-high" style="width:@Pct(_summary.ActiveHighFindings, totalActive)%"></div>
+            <div class="dist-seg-medium" style="width:@Pct(_summary.ActiveMediumFindings, totalActive)%"></div>
+            <div class="dist-seg-low" style="width:@Pct(_summary.ActiveLowFindings, totalActive)%"></div>
+          }
+        </div>
+      </div>
     </div>
-    @if (TrendScans.Count == 0)
-    {
-      <p class="muted">Complete a scan to plot posture score history.</p>
-    }
-    else
-    {
-      <svg viewBox="0 0 640 160" style="width:100%;height:160px;display:block;background:#0a1120;border:1px solid var(--border);border-radius:10px">
-        <line x1="36" y1="25" x2="620" y2="25" stroke="#1e293b" stroke-dasharray="4 4" />
-        <line x1="36" y1="80" x2="620" y2="80" stroke="#1e293b" stroke-dasharray="4 4" />
-        <line x1="36" y1="135" x2="620" y2="135" stroke="#1e293b" />
-        @((MarkupString)"<text x=\"8\" y=\"29\" fill=\"#64748b\" font-size=\"10\">100</text>")
-        @((MarkupString)"<text x=\"14\" y=\"84\" fill=\"#64748b\" font-size=\"10\">50</text>")
-        @((MarkupString)"<text x=\"20\" y=\"139\" fill=\"#64748b\" font-size=\"10\">0</text>")
-        @if (TrendScans.Count > 1)
-        {
-          <polyline fill="none" stroke="#10b981" stroke-width="2.5" points="@BuildTrendPolyline()" />
-        }
-        @for (var i = 0; i < TrendScans.Count; i++)
-        {
-          var pt = GetTrendPoint(i, TrendScans[i].SecurityScore);
-          var scoreLabel = TrendScans[i].SecurityScore;
-          <circle cx="@pt.X" cy="@pt.Y" r="5" fill="#06b6d4" stroke="#070b14" stroke-width="2">
-            <title>@TrendScans[i].ProjectTarget?.Name — @TrendScans[i].SecurityGrade (@scoreLabel/100)</title>
-          </circle>
-          @((MarkupString)$"<text x=\"{pt.X}\" y=\"{pt.Y - 10}\" text-anchor=\"middle\" fill=\"#cbd5e1\" font-size=\"10\">{scoreLabel}</text>")
-        }
-      </svg>
-    }
+
+    <div class="card" style="margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between">
+      <div>
+        <div class="card-header">
+          <h2 class="card-title">Live Telemetry Stream</h2>
+          <span class="status-telemetry"><span class="pulse-dot"></span>LIVE</span>
+        </div>
+        <div class="console-feed">
+          @if (_telemetryLog.Count == 0)
+          {
+            <div class="console-line"><span class="console-ts">[READY]</span><span class="console-ok">Background Channel worker listening.</span></div>
+            <div class="console-line"><span class="console-ts">[READY]</span><span>Engines armed: Secret, Roslyn AST, OSV CVE, HTTP Headers.</span></div>
+            <div class="console-line"><span class="console-ts">[READY]</span><span>Trigger a scan or upload via sentinel-cli to stream events.</span></div>
+          }
+          else
+          {
+            @foreach (var entry in _telemetryLog)
+            {
+              <div class="console-line">
+                <span class="console-ts">[@entry.Time]</span>
+                <span class="@entry.CssClass">@entry.Text</span>
+              </div>
+            }
+          }
+        </div>
+      </div>
+
+      <div class="flex-row" style="margin-top:12px;justify-content:space-between">
+        <a href="/audit" class="btn btn-secondary btn-sm">Verify SHA-256 Chain</a>
+        <a href="/api-keys" class="btn btn-secondary btn-sm">Manage CLI Keys</a>
+      </div>
+    </div>
   </div>
 }
 
 <div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-    <h2 style="margin:0;font-size:18px">Recent Security Scans</h2>
-    <a href="/scans" class="muted" style="font-size:13px">View all scans &rarr;</a>
+  <div class="card-header">
+    <h2 class="card-title">Recent Security Operations</h2>
+    <a href="/scans" class="mono" style="font-size:11px">ALL SCANS &rarr;</a>
   </div>
 
   @if (_recentScans.Count == 0)
   {
-    <p class="muted">No scans recorded yet. Trigger a Demo Lab scan above to get started.</p>
+    <p class="muted mono">No scans recorded yet.</p>
   }
   else
   {
     <table class="data-table">
       <thead>
         <tr>
-          <th>Project Target</th>
-          <th>Status</th>
-          <th>Grade</th>
+          <th>Target</th>
+          <th>State</th>
+          <th>Posture</th>
           <th>Findings</th>
-          <th>Triggered By</th>
+          <th>Operator</th>
           <th>Timestamp (UTC)</th>
           <th></th>
         </tr>
@@ -135,17 +202,19 @@
             <td><span class="badge status-@scan.Status">@scan.Status</span></td>
             <td>
               <span class="grade-badge @GetGradeCss(scan.SecurityGrade)">@scan.SecurityGrade</span>
-              <span class="muted mono" style="margin-left:6px">@scan.SecurityScore/100</span>
+              <span class="muted mono" style="margin-left:6px">@scan.SecurityScore</span>
             </td>
-            <td>
+            <td class="mono">
               @{
                 var active = scan.Findings.Count(f => f.IsActiveRisk);
               }
-              <strong>@active</strong> <span class="muted">active / @scan.Findings.Count total</span>
+              <strong>@active</strong> <span class="muted">/ @scan.Findings.Count</span>
             </td>
-            <td class="mono">@scan.TriggeredBy</td>
+            <td class="mono muted">@scan.TriggeredBy</td>
             <td class="mono muted">@scan.QueuedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
-            <td><a href="/scans/@scan.Id" class="btn btn-secondary btn-sm">Inspect</a></td>
+            <td style="text-align:right">
+              <a href="/scans/@scan.Id" class="btn btn-secondary btn-sm">Inspect &rarr;</a>
+            </td>
           </tr>
         }
       </tbody>
@@ -154,9 +223,12 @@
 </div>
 
 @code {
+    private sealed record TelemetryEntry(string Time, string Text, string CssClass);
+
     private DashboardSummary? _summary;
     private IReadOnlyList<SecurityScan> _recentScans = [];
     private ScanProgressUpdate? _liveProgress;
+    private readonly List<TelemetryEntry> _telemetryLog = [];
     private bool _isTriggering;
 
     protected override async Task OnInitializedAsync()
@@ -210,6 +282,21 @@
         _ = InvokeAsync(async () =>
         {
             _liveProgress = update;
+            var css = update.Status switch
+            {
+                ScanStatus.Completed => "console-ok",
+                ScanStatus.Failed => "console-err",
+                _ => "console-active"
+            };
+            _telemetryLog.Insert(0, new TelemetryEntry(
+                DateTimeOffset.UtcNow.ToString("HH:mm:ss"),
+                $"{update.ProjectName}: {update.Phase}",
+                css));
+            if (_telemetryLog.Count > 16)
+            {
+                _telemetryLog.RemoveAt(_telemetryLog.Count - 1);
+            }
+
             if (update.Status is ScanStatus.Completed or ScanStatus.Failed)
             {
                 await ReloadDataAsync();
@@ -228,9 +315,9 @@
     {
         var count = TrendScans.Count;
         var x = count <= 1
-            ? 320
-            : 56 + (int)Math.Round(index * (544.0 / (count - 1)));
-        var y = 135 - (int)Math.Round(Math.Clamp(score, 0, 100) * 1.1);
+            ? 330
+            : 58 + (int)Math.Round(index * (544.0 / (count - 1)));
+        var y = 134 - (int)Math.Round(Math.Clamp(score, 0, 100) * 1.12);
         return (x, y);
     }
 
@@ -240,6 +327,15 @@
             var pt = GetTrendPoint(i, s.SecurityScore);
             return $"{pt.X},{pt.Y}";
         }));
+
+    private string BuildTrendArea()
+    {
+        var points = TrendScans.Select((s, i) => GetTrendPoint(i, s.SecurityScore)).ToList();
+        var line = string.Join(" ", points.Select(p => $"{p.X},{p.Y}"));
+        return $"{points[0].X},134 {line} {points[^1].X},134";
+    }
+
+    private static int Pct(int part, int total) => total <= 0 ? 0 : (int)Math.Round(part * 100.0 / total);
 
     private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
         : grade.StartsWith('B') ? "grade-B"

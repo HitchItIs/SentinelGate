@@ -16,9 +16,14 @@ else
 {
   <div class="page-header">
     <div>
+      <div class="page-kicker">Finding Inspector // @_scan.Status</div>
       <h1>@(_scan.ProjectTarget?.Name ?? "Security Scan")</h1>
       <p class="mono">
-        Scan @_scan.Id &bull; @_scan.FilesScanned files &bull; @_scan.RulesEvaluated rules &bull; Status: @_scan.Status
+        ID @_scan.Id &bull; @_scan.FilesScanned files &bull; @_scan.RulesEvaluated rules
+        @if (!string.IsNullOrWhiteSpace(_scan.ErrorMessage))
+        {
+          <span style="color:var(--signal-critical)"> &bull; ERROR: @_scan.ErrorMessage</span>
+        }
       </p>
     </div>
     <div class="flex-row">
@@ -124,8 +129,8 @@ else
           <div class="code-block">@finding.RedactedSnippet</div>
         }
 
-        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);border-radius:8px;padding:10px 14px;font-size:13.5px">
-          <strong style="color:#34d399">Remediation:</strong> @finding.Remediation
+        <div class="remediation-box">
+          <strong style="color:#34d399">REMEDIATION:</strong> @finding.Remediation
         </div>
 
         @if (!string.IsNullOrWhiteSpace(finding.TriagedBy))

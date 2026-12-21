@@ -76,29 +76,31 @@ public sealed class GitHubArchiveDownloader(HttpClient httpClient) : IGitHubRepo
                 }
             }
 
-            // Zip-Slip protected extraction
+            // Zip-Slip protected extraction (explicit scope closes archive handle before deleting zip on Windows)
             var canonicalRoot = Path.GetFullPath(extractDir) + Path.DirectorySeparatorChar;
-            using var archive = ZipFile.OpenRead(zipPath);
-            foreach (var entry in archive.Entries)
+            using (var archive = ZipFile.OpenRead(zipPath))
             {
-                if (string.IsNullOrEmpty(entry.Name))
+                foreach (var entry in archive.Entries)
                 {
-                    continue;
-                }
+                    if (string.IsNullOrEmpty(entry.Name))
+                    {
+                        continue;
+                    }
 
-                var destinationPath = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
-                if (!destinationPath.StartsWith(canonicalRoot, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidOperationException($"Blocked malicious Zip-Slip archive entry: '{entry.FullName}'.");
-                }
+                    var destinationPath = Path.GetFullPath(Path.Combine(extractDir, entry.FullName));
+                    if (!destinationPath.StartsWith(canonicalRoot, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException($"Blocked malicious Zip-Slip archive entry: '{entry.FullName}'.");
+                    }
 
-                var parentDir = Path.GetDirectoryName(destinationPath);
-                if (!string.IsNullOrEmpty(parentDir))
-                {
-                    Directory.CreateDirectory(parentDir);
-                }
+                    var parentDir = Path.GetDirectoryName(destinationPath);
+                    if (!string.IsNullOrEmpty(parentDir))
+                    {
+                        Directory.CreateDirectory(parentDir);
+                    }
 
-                entry.ExtractToFile(destinationPath, overwrite: true);
+                    entry.ExtractToFile(destinationPath, overwrite: true);
+                }
             }
 
             File.Delete(zipPath);

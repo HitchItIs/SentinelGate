@@ -4,51 +4,57 @@
 
 <div class="login-shell">
   <div class="login-card">
-    <div class="brand" style="border-bottom:none;padding:0 0 18px 0;margin-bottom:6px">
-      <div class="brand-icon">SG</div>
-      <div>
-        <div class="brand-title">SentinelGate</div>
-        <div class="brand-sub">Application Security Platform</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:14px;border-bottom:1px solid var(--border-subtle)">
+      <div class="brand-mark">
+        <span class="brand-emblem">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2L4 5v6c0 5.25 3.4 10.1 8 11 4.6-.9 8-5.75 8-11V5l-8-3z" />
+          </svg>
+        </span>
+        SENTINELGATE
       </div>
+      <span class="status-telemetry"><span class="pulse-dot"></span>READY</span>
     </div>
 
-    <p class="muted" style="margin-top:0;font-size:13.5px">
-      Sign in with your RBAC account to launch scans, triage findings, and verify audit integrity.
+    <div class="page-kicker">Access Control // PBKDF2-SHA512</div>
+    <h1 style="margin:0 0 6px;font-size:18px;font-weight:600">Operator Authentication</h1>
+    <p class="muted" style="margin:0 0 18px;font-size:12.5px">
+      Authenticate to inspect security posture, execute repository scans, and verify cryptographic audit chains.
     </p>
 
     @if (Error == "invalid")
     {
-      <div class="alert alert-error">Invalid username or password. Please try again.</div>
+      <div class="alert alert-error">ACCESS DENIED: Invalid operator credentials.</div>
     }
     else if (Error == "forbidden")
     {
-      <div class="alert alert-error">Your current role does not have permission for that action.</div>
+      <div class="alert alert-error">AUTHORIZATION DENIED: Insufficient role clearance.</div>
     }
 
     <form method="post" action="/auth/login">
       <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
 
-      <div style="margin-bottom:14px">
-        <label class="form-label" for="username">Username</label>
-        <input id="username" name="username" class="input" value="admin" required autocomplete="username" />
+      <div style="margin-bottom:13px">
+        <label class="form-label" for="username">Operator ID</label>
+        <input id="username" name="username" class="input mono" value="admin" required autocomplete="username" />
       </div>
 
       <div style="margin-bottom:18px">
-        <label class="form-label" for="password">Password</label>
-        <input id="password" name="password" type="password" class="input" placeholder="Enter password" required autocomplete="current-password" />
+        <label class="form-label" for="password">Passphrase</label>
+        <input id="password" name="password" type="password" class="input mono" placeholder="Enter passphrase" required autocomplete="current-password" />
       </div>
 
-      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:11px">
-        Sign In to SentinelGate
+      <button type="submit" class="btn btn-primary" style="width:100%;padding:10px">
+        Initialize Session &rarr;
       </button>
     </form>
 
-    <div class="card" style="margin-top:20px;margin-bottom:0;background:#0a1120;padding:14px">
-      <div class="kpi-label" style="margin-bottom:8px">Seeded Demo Accounts (PBKDF2-SHA512)</div>
-      <div class="mono" style="font-size:12px;line-height:1.8;color:#cbd5e1">
-        <div><strong>Admin:</strong> admin / SentinelAdmin!2026</div>
-        <div><strong>Analyst:</strong> analyst / AnalystDemo!2026</div>
-        <div><strong>Viewer:</strong> viewer / ViewerDemo!2026</div>
+    <div style="margin-top:18px;padding:12px;background:var(--bg-terminal);border:1px solid var(--border-subtle);border-radius:var(--radius-sm)">
+      <div class="kpi-label" style="margin-bottom:6px">Seeded Review Clearances</div>
+      <div class="mono" style="font-size:11px;line-height:1.85;color:var(--text-secondary)">
+        <div><span style="color:var(--signal-cyan)">ADMIN</span> &nbsp;&nbsp; admin / SentinelAdmin!2026</div>
+        <div><span style="color:var(--signal-emerald)">ANALYST</span> &nbsp;analyst / AnalystDemo!2026</div>
+        <div><span style="color:var(--text-muted)">VIEWER</span> &nbsp; viewer / ViewerDemo!2026</div>
       </div>
     </div>
   </div>
