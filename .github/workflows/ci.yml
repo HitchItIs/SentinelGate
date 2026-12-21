@@ -1,0 +1,45 @@
+name: SentinelGate CI & Self-Security Gate
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-and-self-scan:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore SentinelGate.slnx
+
+      - name: Build solution (Release)
+        run: dotnet build SentinelGate.slnx -c Release --no-restore
+
+      - name: Run Unit & Integration Tests
+        run: dotnet test SentinelGate.slnx -c Release --no-build --verbosity normal --collect:"XPlat Code Coverage"
+
+      - name: Run SentinelGate CLI Self-Scan (DevSecOps Policy Gate)
+        run: |
+          dotnet run --project src/SentinelGate.Cli/SentinelGate.Cli.csproj -c Release --no-build -- \
+            scan --path . --fail-on High --sarif sentinelgate-self-scan.sarif
+
+      - name: Upload SARIF Security Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelgate-sarif-report
+          path: sentinelgate-self-scan.sarif
+          if-no-files-found: ignore

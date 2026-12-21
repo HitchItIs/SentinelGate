@@ -1,0 +1,18 @@
+services:
+  sentinelgate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sentinelgate-web
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Data Source=/app/data/sentinelgate.db"
+      SentinelGate__SeedInitialDemoScan: "true"
+    volumes:
+      - sentinelgate_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  sentinelgate_data:
