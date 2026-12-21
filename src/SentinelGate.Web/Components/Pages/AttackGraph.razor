@@ -1,0 +1,309 @@
+@page "/topology"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IScanRepository Repository
+@inject IAuditLogger AuditLogger
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="page-header">
+  <div>
+    <div class="page-kicker">Interactive Vulnerability Topology</div>
+    <h1>Attack Surface Node Graph</h1>
+    <p>Explore curved engine-to-finding relationships. Select any engine hub or finding leaf to inspect and triage live.</p>
+  </div>
+  <div class="flex-row">
+    <select class="select mono" style="width:280px" value="@_selectedScanId" @onchange="OnScanSelectedAsync">
+      @foreach (var s in _scans)
+      {
+        <option value="@s.Id">@(s.ProjectTarget?.Name ?? "Scan") — @s.SecurityGrade (@s.Findings.Count findings)</option>
+      }
+    </select>
+    @if (_activeScan is not null)
+    {
+      <a href="/scans/@_activeScan.Id" class="btn btn-secondary">Full Table View</a>
+    }
+  </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_triageFeedback))
+{
+  <div class="alert alert-success">@_triageFeedback</div>
+}
+
+@if (_activeScan is null)
+{
+  <div class="card">
+    <p class="muted mono">No completed scans available yet. Run a Demo Lab or GitHub scan first.</p>
+  </div>
+}
+else
+{
+  <div class="topology-layout">
+    <!-- INTERACTIVE BEZIER NODE GRAPH -->
+    <div class="topology-canvas-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <span class="mono muted">CLICK ENGINE HUB TO FILTER &middot; CLICK LEAF NODE TO INSPECT</span>
+        <span class="grade-badge @GetGradeCss(_activeScan.SecurityGrade)">@_activeScan.SecurityGrade (@_activeScan.SecurityScore/100)</span>
+      </div>
+
+      @{
+        var engines = GetEngineHubs();
+        var visibleFindings = GetVisibleFindings();
+        var svgHeight = Math.Max(480, visibleFindings.Count * 42 + 80);
+        var centerY = svgHeight / 2;
+      }
+
+      <svg viewBox="0 0 780 @svgHeight" style="width:100%;min-width:640px;height:auto;display:block">
+        <defs>
+          <radialGradient id="projectOrb" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#e0f9ff" stop-opacity="1" />
+            <stop offset="45%" stop-color="#22d3ee" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#22d3ee" stop-opacity="0" />
+          </radialGradient>
+          <filter id="glowNode" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="4" result="b" />
+            <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+
+        <!-- Curved Bezier Connectors: Project Orb -> 4 Engine Hubs -->
+        @for (var eIdx = 0; eIdx < engines.Count; eIdx++)
+        {
+          var eng = engines[eIdx];
+          var ey = GetEngineY(eIdx, engines.Count, svgHeight);
+          var isSelected = _selectedCategory == eng.Category;
+          var strokeColor = isSelected ? "#fbbf24" : eng.Count > 0 ? "rgba(34,211,238,0.45)" : "rgba(148,163,184,0.18)";
+          <path d="@($"M 132 {centerY} C 190 {centerY}, 190 {ey}, 248 {ey}")"
+                fill="none" stroke="@strokeColor" stroke-width="@(isSelected ? 2.2 : 1.3)" />
+        }
+
+        <!-- Curved Bezier Fan-Out: Engine Hub -> Finding Leaves -->
+        @for (var fIdx = 0; fIdx < visibleFindings.Count; fIdx++)
+        {
+          var f = visibleFindings[fIdx];
+          var engIdx = engines.FindIndex(e => e.Category == f.Category);
+          var ey = GetEngineY(Math.Max(0, engIdx), engines.Count, svgHeight);
+          var fy = 44 + fIdx * 42;
+          var isSel = _selectedFinding?.Id == f.Id;
+          var sevColor = GetSeverityColor(f.Severity, f.IsActiveRisk);
+          var lineStroke = isSel ? "#fbbf24" : f.IsActiveRisk ? "rgba(251,191,36,0.34)" : "rgba(148,163,184,0.16)";
+
+          <path d="@($"M 404 {ey} C 470 {ey}, 470 {fy}, 538 {fy}")"
+                fill="none" stroke="@lineStroke" stroke-width="@(isSel ? 2.2 : 1.15)" />
+
+          <!-- Finding Leaf Node -->
+          <g class="topo-node" @onclick="() => _selectedFinding = f">
+            <rect x="538" y="@(fy - 15)" width="228" height="30" rx="4"
+                  fill="@(isSel ? "rgba(251,191,36,0.14)" : "rgba(9,17,26,0.92)")"
+                  stroke="@(isSel ? "#fbbf24" : "rgba(56,189,248,0.22)")" stroke-width="@(isSel ? 1.5 : 1)" />
+            <circle cx="552" cy="@fy" r="4.2" fill="@sevColor" filter="url(#glowNode)" />
+            @((MarkupString)$"<text x=\"564\" y=\"{fy - 2}\" fill=\"#eef6ff\" font-family=\"Consolas,monospace\" font-size=\"10.5\" font-weight=\"600\">{System.Net.WebUtility.HtmlEncode(Truncate(f.RuleId + " " + f.Title, 27))}</text>")
+            @((MarkupString)$"<text x=\"564\" y=\"{fy + 10}\" fill=\"#6b8299\" font-family=\"Consolas,monospace\" font-size=\"9\">{System.Net.WebUtility.HtmlEncode(Truncate(f.Location, 28))} [{f.Status}]</text>")
+          </g>
+        }
+
+        <!-- Center Project Core Orb -->
+        <g class="topo-node" @onclick="() => _selectedCategory = null">
+          <circle cx="96" cy="@centerY" r="66" fill="none" stroke="rgba(34,211,238,0.16)" stroke-dasharray="3 4" />
+          <circle cx="96" cy="@centerY" r="38" fill="rgba(6,15,24,0.95)" stroke="rgba(34,211,238,0.6)" stroke-width="1.5" />
+          <circle cx="96" cy="@centerY" r="24" fill="url(#projectOrb)" />
+          <circle cx="96" cy="@centerY" r="8" fill="#e0f9ff" filter="url(#glowNode)" />
+          @((MarkupString)$"<text x=\"96\" y=\"{centerY - 46}\" text-anchor=\"middle\" fill=\"#eef6ff\" font-family=\"Consolas,monospace\" font-size=\"10.5\" font-weight=\"700\">{System.Net.WebUtility.HtmlEncode(Truncate(_activeScan.ProjectTarget?.Name ?? "Target", 22))}</text>")
+          @((MarkupString)$"<text x=\"96\" y=\"{centerY + 54}\" text-anchor=\"middle\" fill=\"#22d3ee\" font-family=\"Consolas,monospace\" font-size=\"9.5\">{_activeScan.Findings.Count} TOTAL // ALL ENGINES</text>")
+        </g>
+
+        <!-- 4 Engine Hub Cards -->
+        @for (var eIdx = 0; eIdx < engines.Count; eIdx++)
+        {
+          var eng = engines[eIdx];
+          var ey = GetEngineY(eIdx, engines.Count, svgHeight);
+          var isSelected = _selectedCategory == eng.Category;
+          <g class="topo-node" @onclick="() => ToggleCategory(eng.Category)">
+            <rect x="248" y="@(ey - 24)" width="156" height="48" rx="5"
+                  fill="@(isSelected ? "rgba(251,191,36,0.12)" : "rgba(8,16,25,0.94)")"
+                  stroke="@(isSelected ? "#fbbf24" : eng.Count > 0 ? "rgba(34,211,238,0.4)" : "rgba(148,163,184,0.2)")"
+                  stroke-width="@(isSelected ? 1.7 : 1)" />
+            @((MarkupString)$"<text x=\"262\" y=\"{ey - 3}\" fill=\"#eef6ff\" font-family=\"Consolas,monospace\" font-size=\"14\" font-weight=\"700\">{eng.Count}</text>")
+            @((MarkupString)$"<text x=\"262\" y=\"{ey + 13}\" fill=\"#8aa2b8\" font-family=\"Consolas,monospace\" font-size=\"9.5\">{eng.Label}</text>")
+          </g>
+        }
+      </svg>
+    </div>
+
+    <!-- FLOATING GLASS INSPECTOR DRAWER -->
+    <div class="inspector-drawer">
+      @if (_selectedFinding is null)
+      {
+        <div class="page-kicker">Node Inspector</div>
+        <h2 style="margin:0 0 8px;font-size:16px">@(_activeScan.ProjectTarget?.Name ?? "Scan Summary")</h2>
+        <p class="muted">Select any finding node on the graph to inspect CWE/OWASP metadata, redacted code snippets, and live triage controls.</p>
+        <div class="code-block">
+          Files Scanned : @_activeScan.FilesScanned
+          Rules Checked : @_activeScan.RulesEvaluated
+          Active Risks  : @_activeScan.Findings.Count(f => f.IsActiveRisk)
+          Posture Grade : @_activeScan.SecurityGrade (@_activeScan.SecurityScore/100)
+        </div>
+      }
+      else
+      {
+        <div class="flex-row" style="margin-bottom:10px">
+          <span class="badge sev-@_selectedFinding.Severity">@_selectedFinding.Severity</span>
+          <span class="badge status-@_selectedFinding.Status">@_selectedFinding.Status</span>
+          <span class="badge @(_selectedFinding.IsNew ? "badge-new" : "badge-returning")">
+            @(_selectedFinding.IsNew ? "NEW" : "RETURNING")
+          </span>
+        </div>
+
+        <div class="mono muted" style="font-size:10.5px;margin-bottom:4px">
+          @_selectedFinding.RuleId &bull; @(_selectedFinding.CweId ?? "CWE") @(_selectedFinding.CveId is not null ? $"• {_selectedFinding.CveId}" : "")
+        </div>
+        <h2 style="margin:0 0 8px;font-size:15.5px;line-height:1.35">@_selectedFinding.Title</h2>
+        <div class="mono" style="color:var(--signal-cyan);font-size:11px;margin-bottom:10px">
+          @_selectedFinding.Location@(_selectedFinding.LineNumber.HasValue ? $":{_selectedFinding.LineNumber}" : "")
+        </div>
+
+        <p class="muted" style="font-size:12px;margin:0 0 10px">@_selectedFinding.Description</p>
+
+        @if (!string.IsNullOrWhiteSpace(_selectedFinding.RedactedSnippet))
+        {
+          <div class="kpi-label">Redacted Evidence</div>
+          <div class="code-block">@_selectedFinding.RedactedSnippet</div>
+        }
+
+        <div class="remediation-box" style="margin-bottom:14px">
+          <strong style="color:#34d399">REMEDIATION:</strong> @_selectedFinding.Remediation
+        </div>
+
+        <AuthorizeView Roles="Admin,Analyst">
+          <div>
+            <label class="form-label">Live Analyst Triage</label>
+            <select class="select mono" value="@_selectedFinding.Status"
+                    @onchange="e => UpdateTriageAsync(_selectedFinding.Id, e.Value?.ToString())">
+              @foreach (var st in Enum.GetValues<FindingStatus>())
+              {
+                <option value="@st">@st</option>
+              }
+            </select>
+          </div>
+        </AuthorizeView>
+      }
+    </div>
+  </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "scanId")]
+    public Guid? QueryScanId { get; set; }
+
+    private sealed record EngineHub(ScanCategory Category, string Label, int Count);
+
+    private IReadOnlyList<SecurityScan> _scans = [];
+    private SecurityScan? _activeScan;
+    private Guid _selectedScanId;
+    private ScanCategory? _selectedCategory;
+    private SecurityFinding? _selectedFinding;
+    private string? _triageFeedback;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _scans = (await Repository.GetRecentScansAsync(25))
+            .Where(s => s.Status == ScanStatus.Completed)
+            .ToList();
+
+        var initial = QueryScanId.HasValue
+            ? _scans.FirstOrDefault(s => s.Id == QueryScanId.Value)
+            : _scans.FirstOrDefault(s => s.Findings.Count > 0) ?? _scans.FirstOrDefault();
+
+        if (initial is not null)
+        {
+            await LoadScanAsync(initial.Id);
+        }
+    }
+
+    private async Task OnScanSelectedAsync(ChangeEventArgs e)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var id))
+        {
+            await LoadScanAsync(id);
+        }
+    }
+
+    private async Task LoadScanAsync(Guid scanId)
+    {
+        _selectedScanId = scanId;
+        _activeScan = await Repository.GetScanWithFindingsAsync(scanId);
+        _selectedCategory = null;
+        _selectedFinding = _activeScan?.Findings.OrderByDescending(f => f.Severity).FirstOrDefault();
+        _triageFeedback = null;
+    }
+
+    private void ToggleCategory(ScanCategory cat)
+    {
+        _selectedCategory = _selectedCategory == cat ? null : cat;
+        _selectedFinding = GetVisibleFindings().FirstOrDefault();
+    }
+
+    private List<EngineHub> GetEngineHubs()
+    {
+        var findings = _activeScan?.Findings ?? [];
+        return
+        [
+            new(ScanCategory.SecretLeak, "SECRET LEAKS", findings.Count(f => f.Category == ScanCategory.SecretLeak)),
+            new(ScanCategory.StaticCodeAnalysis, "ROSLYN AST SAST", findings.Count(f => f.Category == ScanCategory.StaticCodeAnalysis)),
+            new(ScanCategory.VulnerableDependency, "OSV.DEV CVES", findings.Count(f => f.Category == ScanCategory.VulnerableDependency)),
+            new(ScanCategory.HttpSecurityHeaders, "HTTP HEADERS", findings.Count(f => f.Category == ScanCategory.HttpSecurityHeaders))
+        ];
+    }
+
+    private List<SecurityFinding> GetVisibleFindings()
+    {
+        if (_activeScan is null) return [];
+        return _activeScan.Findings
+            .Where(f => !_selectedCategory.HasValue || f.Category == _selectedCategory.Value)
+            .OrderByDescending(f => f.Severity)
+            .Take(16)
+            .ToList();
+    }
+
+    private async Task UpdateTriageAsync(Guid findingId, string? rawStatus)
+    {
+        if (!Enum.TryParse<FindingStatus>(rawStatus, out var status)) return;
+
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        var actor = auth.User.Identity?.Name ?? "analyst";
+
+        var updated = await Repository.UpdateFindingTriageAsync(findingId, status, null, actor);
+        if (updated is not null && _activeScan is not null)
+        {
+            await AuditLogger.LogAsync(actor, "FINDING_TRIAGED", $"Finding/{findingId}", $"Graph triage: '{updated.RuleId}' -> {status}.");
+            _activeScan = await Repository.GetScanWithFindingsAsync(_activeScan.Id);
+            _selectedFinding = _activeScan?.Findings.FirstOrDefault(f => f.Id == findingId);
+            _triageFeedback = $"Updated {updated.RuleId} to {status} — recalculated posture: {_activeScan?.SecurityGrade} ({_activeScan?.SecurityScore}/100).";
+        }
+    }
+
+    private static int GetEngineY(int idx, int count, int svgHeight)
+    {
+        var span = svgHeight - 160;
+        var step = count <= 1 ? 0 : span / (count - 1);
+        return 80 + idx * step;
+    }
+
+    private static string GetSeverityColor(FindingSeverity severity, bool active) => !active ? "#4b6175" : severity switch
+    {
+        FindingSeverity.Critical => "#f43f5e",
+        FindingSeverity.High => "#fb923c",
+        FindingSeverity.Medium => "#facc15",
+        FindingSeverity.Low => "#38bdf8",
+        _ => "#64748b"
+    };
+
+    private static string Truncate(string input, int max) =>
+        input.Length <= max ? input : input[..(max - 1)] + "…";
+
+    private static string GetGradeCss(string grade) => grade.StartsWith('A') ? "grade-A"
+        : grade.StartsWith('B') ? "grade-B"
+        : grade.StartsWith('C') ? "grade-C"
+        : grade.StartsWith('D') ? "grade-D"
+        : "grade-F";
+}

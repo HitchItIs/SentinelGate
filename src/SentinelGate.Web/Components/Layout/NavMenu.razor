@@ -1,35 +1,41 @@
 <aside class="sidebar">
   <div>
-    <div class="rail-section-label">Operations</div>
+    <div class="rail-section-label">Intelligence</div>
     <nav class="nav-list">
       <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" />
-          <rect x="3" y="14" width="7" height="7" /><rect x="14" y="14" width="7" height="7" />
+          <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" />
+          <line x1="12" y1="12" x2="18" y2="6" />
         </svg>
-        <span>Overview</span>
-        <span class="nav-code">01</span>
+        <span>Radar Overview</span>
+      </NavLink>
+
+      <NavLink class="nav-link" href="/topology">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="5" cy="12" r="2.5" /><circle cx="19" cy="6" r="2.5" />
+          <circle cx="19" cy="18" r="2.5" /><circle cx="12" cy="12" r="2" />
+          <path d="M7.5 12h2.5M14 11l3-4M14 13l3 4" />
+        </svg>
+        <span>Attack Graph</span>
       </NavLink>
 
       <NavLink class="nav-link" href="/scans">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
         </svg>
-        <span>Scan Telemetry</span>
-        <span class="nav-code">02</span>
+        <span>Scans</span>
       </NavLink>
 
       <NavLink class="nav-link" href="/projects">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" />
-          <line x1="12" y1="3" x2="12" y2="6" /><line x1="12" y1="18" x2="12" y2="21" />
+          <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" />
+          <line x1="12" y1="2" x2="12" y2="6" /><line x1="12" y1="18" x2="12" y2="22" />
         </svg>
         <span>Targets</span>
-        <span class="nav-code">03</span>
       </NavLink>
     </nav>
 
-    <div class="rail-section-label" style="margin-top:20px">Governance</div>
+    <div class="rail-section-label" style="margin-top:22px">Governance</div>
     <nav class="nav-list">
       <AuthorizeView Roles="Admin,Analyst">
         <NavLink class="nav-link" href="/api-keys">
@@ -37,7 +43,6 @@
             <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
           </svg>
           <span>API Keys</span>
-          <span class="nav-code">04</span>
         </NavLink>
       </AuthorizeView>
 
@@ -47,15 +52,21 @@
           <polyline points="9 12 11 14 15 10" />
         </svg>
         <span>Audit Ledger</span>
-        <span class="nav-code">05</span>
       </NavLink>
     </nav>
   </div>
 
-  <div class="rail-meta">
-    <div>RUNTIME &nbsp; .NET 10.0</div>
-    <div>AUTH &nbsp;&nbsp;&nbsp;&nbsp; DUAL // COOKIE+KEY</div>
-    <div>STORAGE &nbsp; SQLITE // MIGRATED</div>
-    <div>POSTURE &nbsp; OWASP ASVS</div>
+  <div class="rail-status-box">
+    <div style="margin-bottom:8px">
+      <div class="kpi-label">System Status</div>
+      <div class="status-telemetry" style="margin-top:3px"><span class="pulse-dot"></span>OPTIMAL</div>
+    </div>
+    <div>
+      <div class="kpi-label">Active Engines</div>
+      <div class="rail-status-num">4 / 4</div>
+    </div>
+    <div style="margin-top:8px;font-size:9.5px">
+      ROSLYN &middot; SECRETS &middot; OSV &middot; HTTP
+    </div>
   </div>
 </aside>

@@ -1,32 +1,33 @@
 @inherits LayoutComponentBase
 @using System.Security.Claims
+@inject IScanRepository Repository
 
 <div class="command-shell">
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand-mark">
         <span class="brand-emblem">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 2L4 5v6c0 5.25 3.4 10.1 8 11 4.6-.9 8-5.75 8-11V5l-8-3z" />
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="3" />
+            <line x1="12" y1="3" x2="12" y2="9" />
           </svg>
         </span>
         SENTINELGATE
       </div>
       <div class="topbar-divider"></div>
-      <div class="status-telemetry">
+      <span class="defcon-pill @_defconCss">
         <span class="pulse-dot"></span>
-        ENGINE NOMINAL
-      </div>
+        @_defconLabel
+      </span>
     </div>
 
     <div class="topbar-center">
+      <span>@DateTimeOffset.UtcNow.ToString("ddd, dd MMM yyyy HH:mm") UTC</span>
+      <span>&middot;</span>
       <span>ROSLYN AST</span>
       <span>&middot;</span>
-      <span>SECRET ENTROPY</span>
-      <span>&middot;</span>
-      <span>OSV.DEV CVE</span>
-      <span>&middot;</span>
-      <span>SHA-256 LEDGER</span>
+      <span>OSV.DEV LIVE</span>
     </div>
 
     <div class="topbar-right">
@@ -52,3 +53,35 @@
     @Body
   </main>
 </div>
+
+@code {
+    private string _defconLabel = "DEFCON 5 // NOMINAL";
+    private string _defconCss = "defcon-nominal";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var summary = await Repository.GetDashboardSummaryAsync();
+            if (summary.ActiveCriticalFindings > 0)
+            {
+                _defconLabel = $"DEFCON 1 // {summary.ActiveCriticalFindings} CRITICAL";
+                _defconCss = "defcon-critical";
+            }
+            else if (summary.ActiveHighFindings > 0)
+            {
+                _defconLabel = $"DEFCON 3 // {summary.ActiveHighFindings} ELEVATED";
+                _defconCss = "defcon-elevated";
+            }
+            else
+            {
+                _defconLabel = "DEFCON 5 // NOMINAL";
+                _defconCss = "defcon-nominal";
+            }
+        }
+        catch
+        {
+            // Keep default nominal banner
+        }
+    }
+}
