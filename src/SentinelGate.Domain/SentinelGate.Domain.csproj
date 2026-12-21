@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>SentinelGate.Domain</RootNamespace>
+  </PropertyGroup>
+</Project>

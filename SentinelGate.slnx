@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SentinelGate.Domain/SentinelGate.Domain.csproj" />
+    <Project Path="src/SentinelGate.Application/SentinelGate.Application.csproj" />
+    <Project Path="src/SentinelGate.Engines/SentinelGate.Engines.csproj" />
+    <Project Path="src/SentinelGate.Infrastructure/SentinelGate.Infrastructure.csproj" />
+    <Project Path="src/SentinelGate.Web/SentinelGate.Web.csproj" />
+    <Project Path="src/SentinelGate.Cli/SentinelGate.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SentinelGate.UnitTests/SentinelGate.UnitTests.csproj" />
+    <Project Path="tests/SentinelGate.IntegrationTests/SentinelGate.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

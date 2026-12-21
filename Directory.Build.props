@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Authors>Can-Luca Oelker</Authors>
+    <Product>SentinelGate</Product>
+    <Description>Self-Hosted Application Security, Secret Detection, and Vulnerability Posture Platform built with .NET 10.</Description>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+</Project>

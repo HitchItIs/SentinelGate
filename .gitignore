@@ -1,0 +1,60 @@
+## Ignore Visual Studio / .NET / Rider temporary files, build results, and local databases.
+
+# User-specific files
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio / JetBrains / VS Code caches
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# Test results & Coverage
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+
+# Local SQLite database, DataProtection keys & generated reports
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sarif
+src/SentinelGate.Web/data/
+reports/
+demo-lab-workspace/
+
+# Secrets / local env overrides
+.env
+.env.*
+appsettings.Local.json
+appsettings.Development.Local.json
+
+# OS files
+.DS_Store
+Thumbs.db
